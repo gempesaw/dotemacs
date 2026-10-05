@@ -737,6 +737,49 @@ ON-COMPLETE, when given, is a thunk run after the pulumi command exits 0."
                 dg-transient-micm--on-complete on-complete)
           (dg-transient-micm--submit-sequence (list setup-command micm-command)))))))
 
+(defvar dg-transient-micm--default-roles
+  '("automation-access" "automation-prev-access")
+  "Role names tried, in order, for a stack that declares an AWS identity.")
+
+(defun dg-transient-micm--profiles-in-account (account-id)
+  "Return ((PROFILE . ROLE) ...) from ~/.aws/config for ACCOUNT-ID.
+
+Handles both shapes the file can hold. Hand-written and older entries
+carry `sso_account_id' / `sso_role_name' lines; the ones `aws-sso setup
+profiles' generates instead carry a single `credential_process' line with
+the role's ARN, and no account or role key at all. Matching only the
+first shape silently finds nothing for newly refreshed profiles."
+  (let (found)
+    (with-temp-buffer
+      (insert-file-contents (f-expand "~/.aws/config"))
+      ;; sso_account_id / sso_role_name pairs
+      (goto-char (point-min))
+      (let ((re (format (concat "\\[profile \\([^]]+\\)\\]\n"
+                                "[^[]*sso_account_id = %s\n"
+                                "[^[]*sso_role_name = \\([^ \t\n]+\\)")
+                        account-id)))
+        (while (re-search-forward re nil t)
+          (push (cons (match-string 1) (match-string 2)) found)))
+      ;; credential_process entries, role taken from the ARN
+      (goto-char (point-min))
+      (let ((re (format (concat "\\[profile \\([^]]+\\)\\]\n"
+                                "[^[]*credential_process = [^\n]*"
+                                "arn:aws:iam::%s:role/\\([^ \t\n]+\\)")
+                        account-id)))
+        (while (re-search-forward re nil t)
+          (push (cons (match-string 1) (match-string 2)) found))))
+    (nreverse found)))
+
+(defun dg-transient-micm--profile-for-account (account-id roles)
+  "Return the ~/.aws/config profile for ACCOUNT-ID with the best of ROLES.
+ROLES is consulted in order, so a preferred role beats a fallback. Matched
+as a prefix, because aws-sso appends a hash to role names
+\(automation-access-91b319d) while callers name the bare role."
+  (let ((found (dg-transient-micm--profiles-in-account account-id)))
+    (cl-loop for role in roles
+             for hit = (--find (s-prefix-p role (cdr it)) found)
+             when hit return (car hit))))
+
 (defun dg-transient-micm--resolve-identity (stack &optional project root)
   "Return (PROFILE . ACCOUNT-ID) for STACK and PROJECT, or nil for no AWS.
 
@@ -795,24 +838,9 @@ that has none."
                  (account-id (if (integerp account-id-raw)
                                  (format "%012d" account-id-raw)
                                account-id-raw))
-                 (aws-config-file (f-expand "~/.aws/config"))
-                 (aws-config (with-temp-buffer
-                               (insert-file-contents aws-config-file)
-                               (buffer-string)))
-                 (profile-regex (format "\\[profile \\([^]]+\\)\\]\n[^\[]*sso_account_id = %s\n[^\[]*sso_role_name = \\(automation-access\\|automation-prev-access\\)" account-id))
-                 (profiles (let (result)
-                             (with-temp-buffer
-                               (insert aws-config)
-                               (goto-char (point-min))
-                               (while (re-search-forward profile-regex nil t)
-                                 (let ((profile-name (match-string 1))
-                                       (role-type (match-string 2)))
-                                   (push (cons profile-name role-type) result))))
-                             (nreverse result)))
-                 (automation-access-profile (--find (string= (cdr it) "automation-access") profiles))
-                 (automation-prev-profile (--find (string= (cdr it) "automation-prev-access") profiles))
-                 (profile (or (car automation-access-profile)
-                              (car automation-prev-profile)
+                 (profile (or (and account-id
+                                   (dg-transient-micm--profile-for-account
+                                    account-id dg-transient-micm--default-roles))
                               (dg-transient-micm--get-aws-role-legacy stack project))))
 
             ;; Pair the profile with the *declared* account, not with its own.
