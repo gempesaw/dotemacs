@@ -644,7 +644,9 @@ ON-COMPLETE, when given, is a thunk run after the pulumi command exits 0."
            (worktree (transient-arg-value "--worktree=" args))
            ;; Resolve the identity from the same tree the run executes in --
            ;; see `dg-transient-micm--resolve-identity'.
-           (identity (dg-transient-micm--resolve-identity stack project worktree))
+           (identity (dg-transient-micm--resolve-identity
+                      stack project worktree
+                      (dg-transient-micm--mutating-p pulumi-sub-command)))
            (profile (car identity))
            (target-argument (if target
                                 (format "--target '%s' --target-dependents" target)
@@ -737,9 +739,71 @@ ON-COMPLETE, when given, is a thunk run after the pulumi command exits 0."
                 dg-transient-micm--on-complete on-complete)
           (dg-transient-micm--submit-sequence (list setup-command micm-command)))))))
 
-(defvar dg-transient-micm--default-roles
+(defvar dg-transient-micm--default-apply-roles
   '("automation-access" "automation-prev-access")
-  "Role names tried, in order, for a stack that declares an AWS identity.")
+  "Roles tried, in order, for an operation that changes infrastructure.")
+
+(defvar dg-transient-micm--default-preview-roles
+  '("automation-prev-access" "automation-access")
+  "Roles tried, in order, for a read-only operation.
+
+Preview first, because the two SSO roles are not interchangeable: beaver
+grants `modular-automation-preview' to the `*-prev-access' permission set
+and `modular-automation' to `*-access', so previewing with the apply role
+fails to assume the preview role in accounts that do not also trust it.
+The apply role stays as a fallback for accounts with no preview role
+provisioned, which is how this behaved before the split.")
+
+(defvar dg-transient-micm--mutating-subcommands
+  '("up" "destroy" "import" "state" "stack import")
+  "Pulumi subcommand prefixes that need the apply role.
+
+Matched as whole-word prefixes rather than on the first word alone, so
+`stack import' (which rewrites stack state) is distinguished from its
+read-only siblings `stack output', `stack export' and `stack --show-urns'.
+
+Everything unlisted -- preview, refresh, the read-only stack queries --
+only reads AWS, so it runs under the preview role. `refresh' writes to
+Pulumi state rather than to AWS, which the read-only role permits.")
+
+(defun dg-transient-micm--mutating-p (pulumi-sub-command)
+  "Non-nil when PULUMI-SUB-COMMAND changes infrastructure or stack state."
+  (and pulumi-sub-command
+       (let ((cmd (s-trim pulumi-sub-command)))
+         (--some (or (equal cmd it) (s-prefix-p (concat it " ") cmd))
+                 dg-transient-micm--mutating-subcommands))
+       t))
+
+(defvar dg-transient-micm--identity-overrides
+  '(("\\`org/workspaces/qualcomm\\'" "\\`aws-qualcomm-prod\\'" "905418249407"
+     ("qualcomm-auto-access" "qualcomm-prev-access")
+     ("qualcomm-prev-access" "qualcomm-auto-access")))
+  "Explicit identity rules as (PROJECT-RE STACK-RE ACCOUNT-ID APPLY PREVIEW).
+
+APPLY and PREVIEW are role lists tried in order, chosen by whether the
+pulumi operation mutates. qualcomm needs the split concretely: beaver
+trusts `qualcomm-auto-access' for `modular-automation' and
+`qualcomm-prev-access' for `modular-automation-preview', so a preview run
+under the apply role gets AccessDenied assuming the preview role.
+
+Matched against the identity a stack *declares* -- the
+`deployment.identity.aws' project and stack, naming the workspace that
+owns the credentials -- and only then against the project and stack being
+run. Keying on the declared identity is the point: every stack pointing at
+a given workspace needs that workspace's role, and they live all over the
+tree. networking/shared_vpc's prod-aws-ap-south-1-qualcomm stack and
+org/workspaces/qualcomm's own both declare org/workspaces/qualcomm +
+aws-qualcomm-prod, so one rule covers both.
+
+Overrides exist because the derived path cannot reach these. qualcomm has
+no `aws_account_mapping.yaml' entry, so account lookup yields nothing and
+the legacy name dispatch takes over -- which matches on substrings like
+\"networking\" and confidently returns that account's automation role.
+And the role itself lives in external-prod rather than the qualcomm
+account, so no naming convention would find it either.
+
+STACK-RE nil matches any stack. ROLES is tried in order, matched as a
+prefix of the role name because aws-sso appends a hash to it.")
 
 (defun dg-transient-micm--profiles-in-account (account-id)
   "Return ((PROFILE . ROLE) ...) from ~/.aws/config for ACCOUNT-ID.
@@ -780,41 +844,26 @@ as a prefix, because aws-sso appends a hash to role names
              for hit = (--find (s-prefix-p role (cdr it)) found)
              when hit return (car hit))))
 
-(defvar dg-transient-micm--identity-overrides
-  '(("\\`org/workspaces/qualcomm\\'" "\\`aws-qualcomm-prod\\'" "905418249407"
-     ("qualcomm-auto-access" "qualcomm-prev-access")))
-  "Explicit identity rules as (PROJECT-RE STACK-RE ACCOUNT-ID ROLES).
-
-Matched against the identity a stack *declares* -- the
-`deployment.identity.aws' project and stack, naming the workspace that
-owns the credentials -- and only then against the project and stack being
-run. Keying on the declared identity is the point: every stack pointing at
-a given workspace needs that workspace's role, and they live all over the
-tree. networking/shared_vpc's prod-aws-ap-south-1-qualcomm stack and
-org/workspaces/qualcomm's own both declare org/workspaces/qualcomm +
-aws-qualcomm-prod, so one rule covers both.
-
-Overrides exist because the derived path cannot reach these. qualcomm has
-no `aws_account_mapping.yaml' entry, so account lookup yields nothing and
-the legacy name dispatch takes over -- which matches on substrings like
-\"networking\" and confidently returns that account's automation role.
-And the role itself lives in external-prod rather than the qualcomm
-account, so no naming convention would find it either.
-
-STACK-RE nil matches any stack. ROLES is tried in order, matched as a
-prefix of the role name because aws-sso appends a hash to it.")
-
-(defun dg-transient-micm--identity-override (project stack)
-  "Return (ACCOUNT-ID . ROLES) from `dg-transient-micm--identity-overrides'."
-  (cl-loop for (project-re stack-re account-id roles)
+(defun dg-transient-micm--identity-override (project stack &optional mutating)
+  "Return (ACCOUNT-ID . ROLES) from `dg-transient-micm--identity-overrides'.
+ROLES is the rule's apply list when MUTATING, else its preview list."
+  (cl-loop for (project-re stack-re account-id apply-roles preview-roles)
            in dg-transient-micm--identity-overrides
            when (and project (string-match-p project-re project)
                      (or (null stack-re)
                          (and stack (string-match-p stack-re stack))))
-           return (cons account-id roles)))
+           return (cons account-id
+                        (if mutating
+                            apply-roles
+                          (or preview-roles apply-roles)))))
 
-(defun dg-transient-micm--resolve-identity (stack &optional project root)
+(defun dg-transient-micm--resolve-identity (stack &optional project root mutating)
   "Return (PROFILE . ACCOUNT-ID) for STACK and PROJECT, or nil for no AWS.
+
+MUTATING selects which role to ask for: the apply role when the pulumi
+operation changes infrastructure, the read-only preview role otherwise.
+They are distinct SSO permission sets with distinct trust, so guessing
+here surfaces later as AccessDenied from `sts:AssumeRole'.
 
 ACCOUNT-ID comes from the stack's own `deployment.identity.aws.stack'
 resolved through micm's account mapping, so it is what the stack declares
@@ -864,8 +913,9 @@ that has none."
              ;; same identity and so need the same role.
              (identity-project (or (alist-get 'project aws-identity) project))
              (override (or (dg-transient-micm--identity-override
-                            identity-project aws-stack-name)
-                           (dg-transient-micm--identity-override project stack))))
+                            identity-project aws-stack-name mutating)
+                           (dg-transient-micm--identity-override
+                            project stack mutating))))
 
         (cond
          ;; An override wins outright: it exists precisely for identities the
@@ -897,7 +947,10 @@ that has none."
                                account-id-raw))
                  (profile (or (and account-id
                                    (dg-transient-micm--profile-for-account
-                                    account-id dg-transient-micm--default-roles))
+                                    account-id
+                                    (if mutating
+                                        dg-transient-micm--default-apply-roles
+                                      dg-transient-micm--default-preview-roles)))
                               (dg-transient-micm--get-aws-role-legacy stack project))))
 
             ;; Pair the profile with the *declared* account, not with its own.
@@ -1017,7 +1070,8 @@ Shares the login chain with the run path, so this reaches
 `&&'-joined for that reason: the old `;' separators ran the micm command
 even when the login before it had failed."
   (let* ((root (or worktree dg-transient-micm--infra-dir))
-         (identity (dg-transient-micm--resolve-identity stack project worktree))
+         ;; Reading URNs mutates nothing, so the preview role suffices.
+         (identity (dg-transient-micm--resolve-identity stack project worktree nil))
          (kubie-export-command (dg-transient-micm-kubie-command stack))
          (auth-command (if identity
                            (dg-transient-micm--login-command (car identity) (cdr identity))
