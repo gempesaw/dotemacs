@@ -780,6 +780,39 @@ as a prefix, because aws-sso appends a hash to role names
              for hit = (--find (s-prefix-p role (cdr it)) found)
              when hit return (car hit))))
 
+(defvar dg-transient-micm--identity-overrides
+  '(("\\`org/workspaces/qualcomm\\'" "\\`aws-qualcomm-prod\\'" "905418249407"
+     ("qualcomm-auto-access" "qualcomm-prev-access")))
+  "Explicit identity rules as (PROJECT-RE STACK-RE ACCOUNT-ID ROLES).
+
+Matched against the identity a stack *declares* -- the
+`deployment.identity.aws' project and stack, naming the workspace that
+owns the credentials -- and only then against the project and stack being
+run. Keying on the declared identity is the point: every stack pointing at
+a given workspace needs that workspace's role, and they live all over the
+tree. networking/shared_vpc's prod-aws-ap-south-1-qualcomm stack and
+org/workspaces/qualcomm's own both declare org/workspaces/qualcomm +
+aws-qualcomm-prod, so one rule covers both.
+
+Overrides exist because the derived path cannot reach these. qualcomm has
+no `aws_account_mapping.yaml' entry, so account lookup yields nothing and
+the legacy name dispatch takes over -- which matches on substrings like
+\"networking\" and confidently returns that account's automation role.
+And the role itself lives in external-prod rather than the qualcomm
+account, so no naming convention would find it either.
+
+STACK-RE nil matches any stack. ROLES is tried in order, matched as a
+prefix of the role name because aws-sso appends a hash to it.")
+
+(defun dg-transient-micm--identity-override (project stack)
+  "Return (ACCOUNT-ID . ROLES) from `dg-transient-micm--identity-overrides'."
+  (cl-loop for (project-re stack-re account-id roles)
+           in dg-transient-micm--identity-overrides
+           when (and project (string-match-p project-re project)
+                     (or (null stack-re)
+                         (and stack (string-match-p stack-re stack))))
+           return (cons account-id roles)))
+
 (defun dg-transient-micm--resolve-identity (stack &optional project root)
   "Return (PROFILE . ACCOUNT-ID) for STACK and PROJECT, or nil for no AWS.
 
@@ -818,15 +851,39 @@ that has none."
                               (yaml-parse-string (buffer-string)
                                                  :object-type 'alist
                                                  :sequence-type 'list)))
-             (aws-stack-name (alist-get 'stack
-                                        (alist-get 'aws
-                                                   (alist-get 'identity
-                                                              (alist-get 'deployment
-                                                                         (alist-get 'modular:platform
-                                                                                    (alist-get 'config pulumi-config))))))))
+             (aws-identity (alist-get 'aws
+                                      (alist-get 'identity
+                                                 (alist-get 'deployment
+                                                            (alist-get 'modular:platform
+                                                                       (alist-get 'config pulumi-config))))))
+             (aws-stack-name (alist-get 'stack aws-identity))
+             ;; The identity block names the workspace stack that *owns* the
+             ;; credentials, which is usually a different project than the one
+             ;; being run. Overrides must key on that, not on the project path:
+             ;; networking/shared_vpc and org/workspaces/qualcomm declare the
+             ;; same identity and so need the same role.
+             (identity-project (or (alist-get 'project aws-identity) project))
+             (override (or (dg-transient-micm--identity-override
+                            identity-project aws-stack-name)
+                           (dg-transient-micm--identity-override project stack))))
 
-        (if (not aws-stack-name)
-            nil
+        (cond
+         ;; An override wins outright: it exists precisely for identities the
+         ;; derived path gets wrong or cannot see.
+         (override
+          (let* ((account-id (car override))
+                 (roles (cdr override))
+                 (profile (dg-transient-micm--profile-for-account account-id roles)))
+            (unless profile
+              (user-error
+               "No profile for account %s with role %s in ~/.aws/config — run `aws-sso setup profiles --force' to refresh, then log in"
+               account-id (car roles)))
+            (cons profile account-id)))
+
+         ((not aws-stack-name)
+          nil)
+
+         (t
 
           (let* ((account-mapping-file (f-join (f-expand root) "tools/micm/aws_account_mapping.yaml"))
                  (account-mapping (with-temp-buffer
@@ -853,7 +910,7 @@ that has none."
             ;; state rather than any yaml. Still log in; just do not claim to
             ;; have verified where. micm returns early on these as well.
             (when profile
-              (cons profile account-id))))))))
+              (cons profile account-id)))))))))
 
 (defun dg-transient-micm--get-aws-role (stack &optional project root)
   "Return just the AWS profile for STACK and PROJECT under ROOT.
