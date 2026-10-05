@@ -754,6 +754,8 @@ fails to assume the preview role in accounts that do not also trust it.
 The apply role stays as a fallback for accounts with no preview role
 provisioned, which is how this behaved before the split.")
 
+(defvar dg-transient-micm--prefer-preview-roles nil)
+
 (defvar dg-transient-micm--mutating-subcommands
   '("up" "destroy" "import" "state" "stack import")
   "Pulumi subcommand prefixes that need the apply role.
@@ -886,6 +888,7 @@ identity from anywhere else answers a question about a different revision
 of the stack: a branch that adds the identity block looks like a stack
 that has none."
   (let* ((root (or root dg-transient-micm--infra-dir))
+         (mutating (or mutating (not dg-transient-micm--prefer-preview-roles)))
          (pulumi-file (f-join (f-expand root) "projects" project
                               (format "Pulumi.%s.yaml" stack)))
          (pulumi-file-expanded (f-expand pulumi-file)))
