@@ -94,15 +94,29 @@ PROMPT defaults to `Select agent-shell buffer: '."
                                         (-map #'car display-names) nil t)))
           (cdr (assoc choice display-names)))))))
 
+  (defun dg/agent-shell-dashboard--visible-buffer ()
+    "Most recently used agent-shell buffer showing in the current frame."
+    (let ((shown (mapcar #'window-buffer (window-list nil 'no-minibuffer))))
+      (seq-find (lambda (buf)
+                  (and (memq buf shown)
+                       (with-current-buffer buf
+                         (derived-mode-p 'agent-shell-mode))))
+                (buffer-list))))
+
   (defun dg/agent-shell-dashboard--default-buffer ()
     "Choose a default agent-shell buffer for execute-with-context commands.
-Current buffer if it's agent-shell, then the first project buffer,
-then the first known buffer.  Signals if none exist."
+Current buffer if it's agent-shell, then one visible in this frame,
+then the first project buffer, then the first known buffer.  Signals
+if none exist."
+    ;; A session on screen beats one merely sharing the file's repo:
+    ;; having a shell up and sending a file to it is one gesture, and
+    ;; the shell is often rooted somewhere else entirely.
     (let ((all (agent-shell-dashboard--all-buffers))
           (project-buffers (and (fboundp 'agent-shell-project-buffers)
                                 (agent-shell-project-buffers))))
       (cond
        ((derived-mode-p 'agent-shell-mode) (current-buffer))
+       ((dg/agent-shell-dashboard--visible-buffer))
        (project-buffers (car project-buffers))
        (all (car all))
        (t (user-error "No agent-shell buffers available")))))
