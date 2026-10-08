@@ -242,8 +242,26 @@ override as the reliable path."
         (user-error "Nothing to send"))
       (with-current-buffer shell-buffer
         (agent-shell-queue-request prompt))
-      (kill-buffer viewport)
-      (pop-to-buffer shell-buffer)))
+
+      ;; Close the compose window rather than putting the shell in it.
+      ;; The shell is usually already on screen, so swapping it in just
+      ;; disturbs a layout that was already right.  `quit-restore-window'
+      ;; deletes the window when it was opened for the compose and
+      ;; otherwise puts back whatever it displaced.  Only surface the
+      ;; shell when nothing on this frame is showing it.
+      (let ((win (get-buffer-window viewport)))
+        (if win
+            (quit-restore-window win 'kill)
+          (kill-buffer viewport)))
+      (unless (get-buffer-window shell-buffer)
+        (pop-to-buffer shell-buffer))))
+
+  (defun dg/agent-shell-dashboard--bind-compose-send (viewport)
+    "Bind C-c C-c in VIEWPORT to the queueing send."
+    (with-current-buffer viewport
+      (use-local-map (copy-keymap (current-local-map)))
+      (local-set-key (kbd "C-c C-c")
+                     #'dg/agent-shell-dashboard--viewport-queue-send)))
 
   (defvar dg/agent-shell-dashboard-banner-lines 15
     "How many trailing session lines the compose banner shows.")
@@ -314,9 +332,8 @@ some shells even on 0.55."
         (unless (derived-mode-p 'agent-shell-viewport-edit-mode)
           (agent-shell-viewport-edit-mode)
           (agent-shell-viewport--initialize))
-        (use-local-map (copy-keymap (current-local-map)))
-        (local-set-key (kbd "C-c C-c")
-                       #'dg/agent-shell-dashboard--viewport-queue-send))
+        (ignore))
+      (dg/agent-shell-dashboard--bind-compose-send viewport)
       (dg/agent-shell-dashboard--install-banner viewport shell-buffer)
       (pop-to-buffer viewport)
       (dg/agent-shell-dashboard--compose-point-to viewport 'end)))
@@ -485,6 +502,7 @@ owns that worktree rather than to the default session — see
        :shell-buffer shell-buffer
        :append context)
       (let ((viewport (agent-shell-viewport--buffer :shell-buffer shell-buffer)))
+        (dg/agent-shell-dashboard--bind-compose-send viewport)
         (dg/agent-shell-dashboard--install-banner viewport shell-buffer)
         (dg/agent-shell-dashboard--compose-point-to viewport 'start))))
 
@@ -499,6 +517,7 @@ owns that worktree rather than to the default session — see
        :shell-buffer shell-buffer
        :append context)
       (let ((viewport (agent-shell-viewport--buffer :shell-buffer shell-buffer)))
+        (dg/agent-shell-dashboard--bind-compose-send viewport)
         (dg/agent-shell-dashboard--install-banner viewport shell-buffer)
         (dg/agent-shell-dashboard--compose-point-to viewport 'start))))
 
@@ -838,6 +857,7 @@ inlined for immediate orientation."
        :shell-buffer shell-buffer
        :append context)
       (let ((viewport (agent-shell-viewport--buffer :shell-buffer shell-buffer)))
+        (dg/agent-shell-dashboard--bind-compose-send viewport)
         (dg/agent-shell-dashboard--install-banner viewport shell-buffer)
         (dg/agent-shell-dashboard--compose-point-to viewport 'start))
       (message "Transcript: %s%s"
