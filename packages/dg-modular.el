@@ -52,11 +52,16 @@ the new session with `setenv', and a let-binding would discard it."
        (--map (setenv it nil))))
 
 (defun dg-modular-ensure-aws-profile-login (profile)
-  "Ensure PROFILE has fresh credentials in `~/.aws/credentials [agent-PROFILE]'.
-Triggers SSO login via browser if needed. Returns a plist
-\\='(:profile AGENT-PROFILE :access-key K :secret-key S :session-token T)
-sourced from the credentials file at the end. Callers that just want
-the side-effects can ignore the return value."
+  "Ensure PROFILE has a live SSO session, triggering a browser login if not.
+Returns PROFILE, so callers can thread it; the side-effects are the point.
+
+The probe needs no scrubbing of its own.  Passing `--profile' explicitly
+makes botocore drop its environment credential provider outright, so a
+stale AWS_ACCESS_KEY_ID inherited at Emacs startup cannot answer for the
+profile we asked about.  That immunity is specific to the flag -- naming a
+profile through AWS_PROFILE instead leaves the environment ahead of it in
+the chain, which is why callers that go that route (kubectl.el) scrub
+before they spawn."
   (when profile
     (let ((sts-gci-output (--> "aws sts get-caller-identity --profile %s"
                                (format it profile)
@@ -74,7 +79,7 @@ the side-effects can ignore the return value."
         (message (format "successfully logged in as %s" profile)))
       (setenv "AWS_PROFILE" profile)
       (setq dg-modular-aws-profile profile)
-      (dg-modular--read-agent-credentials profile))))
+      profile)))
 
 (defun dg-modular--read-agent-credentials (profile)
   "Read `[agent-PROFILE]' from `~/.aws/credentials' as a plist.
