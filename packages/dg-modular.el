@@ -30,6 +30,27 @@
   (dg-modular-ensure-aws-profile-login profile))
 
 
+(defvar dg-modular-aws-env-keep
+  '("AWS_EC2_METADATA_DISABLED"
+    "AWS_CONFIG_FILE" "AWS_SHARED_CREDENTIALS_FILE" "AWS_CA_BUNDLE"
+    "AWS_REGION" "AWS_DEFAULT_REGION")
+  "AWS_ variables that say where to look rather than who we are.
+Spared by `dg-modular-scrub-aws-env', which would otherwise unset them for
+the rest of the Emacs session.  Losing AWS_EC2_METADATA_DISABLED is the one
+that hurts: every later AWS call then sits out an IMDS timeout that cannot
+succeed on a laptop.")
+
+(defun dg-modular-scrub-aws-env ()
+  "Unset the AWS_ variables that name an identity, Emacs-wide.
+Spares `dg-modular-aws-env-keep'.  Global on purpose rather than a
+`process-environment' binding: the login this clears the way for publishes
+the new session with `setenv', and a let-binding would discard it."
+  (->> process-environment
+       (--map (car (s-split "=" it t)))
+       (--filter (and (s-starts-with? "AWS_" it)
+                      (not (member it dg-modular-aws-env-keep))))
+       (--map (setenv it nil))))
+
 (defun dg-modular-ensure-aws-profile-login (profile)
   "Ensure PROFILE has fresh credentials in `~/.aws/credentials [agent-PROFILE]'.
 Triggers SSO login via browser if needed. Returns a plist
@@ -44,10 +65,7 @@ the side-effects can ignore the return value."
       (if (s-contains-p "Account" sts-gci-output)
           (message (format "confirmed logged in to profile: %s" profile))
         (message (format "we are logged out; logging in to AWS, profile: %s" profile))
-        (->> process-environment
-             (--map (car (s-split "=" it t)))
-             (--filter (s-starts-with? "AWS_" it))
-             (--map (setenv it nil)))
+        (dg-modular-scrub-aws-env)
 
         ;; unintentionally, this blocks until the user finishes the browser
         ;; prompts, so that's kind of nice actually
