@@ -375,58 +375,6 @@ to produce the displayed string.")
     ;; cmd fails, but a plain assignment propagates the substitution's status.
     (format "KUBECONFIG=\"$(kubie export %s default)\" && export KUBECONFIG" cluster)))
 
-(defvar dg-transient-micm--unset-aws-env
-  "unset `env | awk -F= '/^AWS_/ { print $1 }'`"
-  "Strip inherited AWS_* variables from the shell.
-Anchored to `^AWS_' so it matches variable names. The old pattern matched
-anywhere in `env' output, so a variable whose *value* mentioned AWS_ got
-its own name printed and unset instead.")
-
-(defun dg-transient-micm--login-command (profile &optional account-id)
-  "Shell chain that authenticates to PROFILE, asserting ACCOUNT-ID when known.
-
-Every step is `&&'-joined so the queue watcher's exit-status gate stops
-the chain the moment one fails. With ACCOUNT-ID the last step is a proof:
-pulumi does not start unless `sts get-caller-identity' reports it.
-Without that check the chain only established that *some* credentials
-existed, which a stale AWS_* pair inherited from Emacs satisfies happily.
-
-ACCOUNT-ID is nil for the identities micm's aws_account_mapping.yaml does
-not name. `ensure_local_aws_account_matches_stack' returns early on those
-too, so asserting here would refuse runs micm is content to make."
-  (let ((sso (dg-transient-micm--get-sso-arg profile)))
-    (s-join
-     " && "
-     (-non-nil
-      (list dg-transient-micm--unset-aws-env
-            (format "aws-sso login %s" sso)
-            ;; Assign before eval: `eval $(cmd)' evaluates empty output with
-            ;; exit 0 when cmd fails, and the failure resurfaces later as a
-            ;; baffling NoCredentials from sts, after the chain moved on.
-            (format "DG_AWS_CREDS=\"$(aws-sso eval %s --no-region --profile=%s)\"" sso profile)
-            "eval \"$DG_AWS_CREDS\""
-            "unset DG_AWS_CREDS"
-            (when account-id
-              "DG_AWS_ACCOUNT=\"$(aws sts get-caller-identity --query Account --output text)\"")
-            (when account-id
-              (format
-               (concat "{ [ \"$DG_AWS_ACCOUNT\" = %s ] "
-                       "|| { echo \">>> WRONG AWS ACCOUNT: wanted %s (%s), got $DG_AWS_ACCOUNT\" >&2; false; }; }")
-               (shell-quote-argument account-id) account-id profile))
-            (when account-id "unset DG_AWS_ACCOUNT")
-            (format "echo \">>> authenticated as %s%s\""
-                    profile
-                    (if account-id (format " in %s" account-id) " (account unverified)")))))))
-
-(defun dg-transient-micm--no-identity-command (project stack)
-  "Shell command for a stack that declares no AWS identity.
-Such a stack needs no credentials, so it gets none: the inherited AWS_*
-variables are stripped and no login runs. Passing through is what micm
-does -- it is only stacks with a *declared* account that it checks -- and
-refusing here would block the ones that legitimately touch no AWS."
-  (format "%s && echo \">>> %s/%s declares no AWS identity — running without credentials\""
-          dg-transient-micm--unset-aws-env project stack))
-
 (defun dg-transient-micm-hide-outputs (window &optional _force)
   "Collapse the post-apply pulumi `Outputs:' section in this buffer.
 Runs from `ghostel-inhibit-anchor-functions', which fires after every
@@ -488,11 +436,6 @@ the illusion of a fresh buffer."
 Bash emits a D (finish) marker on bare prompt redraws too, so a finish
 only counts as ours when a start preceded it.")
 
-(defvar-local dg-transient-micm--on-setup-success nil
-  "Thunk run once, when a gated step in the queue first reports exit 0.
-Used to piggyback Emacs-side AWS env syncing on the shell's login, which
-is the authoritative check.")
-
 (defvar-local dg-transient-micm--on-complete nil
   "Thunk run once, after the final queued command exits 0.")
 
@@ -522,10 +465,6 @@ needed. Ignores the bare prompt redraws bash also reports as finishes."
                        "Pulumi step failed (exit %d) — chain stopped"
                      "Pulumi command failed (exit %d)")
                    exit))
-      (when dg-transient-micm--on-setup-success
-        (let ((thunk dg-transient-micm--on-setup-success))
-          (setq dg-transient-micm--on-setup-success nil)
-          (run-at-time 0 nil thunk)))
       ;; The hook fires synchronously from the terminal parser, so defer
       ;; until the buffer is fully rendered before writing into it.
       (run-at-time
@@ -642,12 +581,6 @@ ON-COMPLETE, when given, is a thunk run after the pulumi command exits 0."
            (stack (transient-arg-value "--stack=" args))
            (target (transient-arg-value "--target=" args))
            (worktree (transient-arg-value "--worktree=" args))
-           ;; Resolve the identity from the same tree the run executes in --
-           ;; see `dg-transient-micm--resolve-identity'.
-           (identity (dg-transient-micm--resolve-identity
-                      stack project worktree
-                      (dg-transient-micm--mutating-p pulumi-sub-command)))
-           (profile (car identity))
            (target-argument (if target
                                 (format "--target '%s' --target-dependents" target)
                               ""))
@@ -656,14 +589,6 @@ ON-COMPLETE, when given, is a thunk run after the pulumi command exits 0."
                                                (format "-- %s %s" pulumi-sub-command target-argument)
                                              (format "-- %s" pulumi-sub-command))
                                          ""))
-           ;; No declared identity means the stack touches no AWS, so it runs
-           ;; with the inherited AWS_* stripped and no login. The old branch
-           ;; here echoed "No profile found" and exited 0, which let the queue
-           ;; advance into pulumi with whatever credentials were lying around
-           ;; -- the pass-through has to clear them, not merely skip the login.
-           (micm-command-prefix (if identity
-                                    (dg-transient-micm--login-command profile (cdr identity))
-                                  (dg-transient-micm--no-identity-command project stack)))
            (micm-runner (if worktree
                             (format "uv run --directory %s micm" (shell-quote-argument worktree))
                           "micm"))
@@ -686,17 +611,9 @@ ON-COMPLETE, when given, is a thunk run after the pulumi command exits 0."
       (dg-transient-micm--stamp-buffer dg-transient-micm--origin-buffer
                                        project stack target worktree)
 
-      ;; The shell chain below is the authoritative login gate: `aws-sso login'
-      ;; runs there, and the queue watcher holds the pulumi command until it
-      ;; exits 0. Doing the login in Emacs too would only duplicate it — and
-      ;; would freeze the UI for the whole browser flow.
-      (let ((setup-command (format "echo '>>> AWS login (%s) — Emacs is not blocked, hang tight...' && %s && %s"
-                                   (or profile "none declared")
-                                   kubie-export-command
-                                   micm-command-prefix))
-            ;; Nothing to sync back when the stack authenticates to nothing.
-            (sync-env (and profile
-                           (lambda () (dg-transient-micm--sync-aws-env-async profile))))
+      ;; micm signs in to AWS and GCP itself as of modularml/infra#9336, so
+      ;; the only setup left is the kube context, which it explicitly defers.
+      (let ((setup-command kubie-export-command)
             (buf nil))
         ;; Acquire the buffer inside an excursion: `dg-ghostel-new-here'
         ;; displays into the current frame, and that layout change should
@@ -735,279 +652,8 @@ ON-COMPLETE, when given, is a thunk run after the pulumi command exits 0."
         (dg-transient-micm--display-pulumi-buffer buf)
 
         (with-current-buffer buf
-          (setq dg-transient-micm--on-setup-success sync-env
-                dg-transient-micm--on-complete on-complete)
+          (setq dg-transient-micm--on-complete on-complete)
           (dg-transient-micm--submit-sequence (list setup-command micm-command)))))))
-
-(defvar dg-transient-micm--default-apply-roles
-  '("automation-access" "automation-prev-access")
-  "Roles tried, in order, for an operation that changes infrastructure.")
-
-(defvar dg-transient-micm--default-preview-roles
-  '("automation-prev-access" "automation-access")
-  "Roles tried, in order, for a read-only operation.
-
-Preview first, because the two SSO roles are not interchangeable: beaver
-grants `modular-automation-preview' to the `*-prev-access' permission set
-and `modular-automation' to `*-access', so previewing with the apply role
-fails to assume the preview role in accounts that do not also trust it.
-The apply role stays as a fallback for accounts with no preview role
-provisioned, which is how this behaved before the split.")
-
-(defvar dg-transient-micm--prefer-preview-roles nil)
-
-(defvar dg-transient-micm--mutating-subcommands
-  '("up" "destroy" "import" "state" "stack import")
-  "Pulumi subcommand prefixes that need the apply role.
-
-Matched as whole-word prefixes rather than on the first word alone, so
-`stack import' (which rewrites stack state) is distinguished from its
-read-only siblings `stack output', `stack export' and `stack --show-urns'.
-
-Everything unlisted -- preview, refresh, the read-only stack queries --
-only reads AWS, so it runs under the preview role. `refresh' writes to
-Pulumi state rather than to AWS, which the read-only role permits.")
-
-(defun dg-transient-micm--mutating-p (pulumi-sub-command)
-  "Non-nil when PULUMI-SUB-COMMAND changes infrastructure or stack state."
-  (and pulumi-sub-command
-       (let ((cmd (s-trim pulumi-sub-command)))
-         (--some (or (equal cmd it) (s-prefix-p (concat it " ") cmd))
-                 dg-transient-micm--mutating-subcommands))
-       t))
-
-(defvar dg-transient-micm--identity-overrides
-  '(("\\`org/workspaces/qualcomm\\'" "\\`aws-qualcomm-prod\\'" "905418249407"
-     ("qualcomm-auto-access" "qualcomm-prev-access")
-     ("qualcomm-prev-access" "qualcomm-auto-access")))
-  "Explicit identity rules as (PROJECT-RE STACK-RE ACCOUNT-ID APPLY PREVIEW).
-
-APPLY and PREVIEW are role lists tried in order, chosen by whether the
-pulumi operation mutates. qualcomm needs the split concretely: beaver
-trusts `qualcomm-auto-access' for `modular-automation' and
-`qualcomm-prev-access' for `modular-automation-preview', so a preview run
-under the apply role gets AccessDenied assuming the preview role.
-
-Matched against the identity a stack *declares* -- the
-`deployment.identity.aws' project and stack, naming the workspace that
-owns the credentials -- and only then against the project and stack being
-run. Keying on the declared identity is the point: every stack pointing at
-a given workspace needs that workspace's role, and they live all over the
-tree. networking/shared_vpc's prod-aws-ap-south-1-qualcomm stack and
-org/workspaces/qualcomm's own both declare org/workspaces/qualcomm +
-aws-qualcomm-prod, so one rule covers both.
-
-Overrides exist because the derived path cannot reach these. qualcomm has
-no `aws_account_mapping.yaml' entry, so account lookup yields nothing and
-the legacy name dispatch takes over -- which matches on substrings like
-\"networking\" and confidently returns that account's automation role.
-And the role itself lives in external-prod rather than the qualcomm
-account, so no naming convention would find it either.
-
-STACK-RE nil matches any stack. ROLES is tried in order, matched as a
-prefix of the role name because aws-sso appends a hash to it.")
-
-(defun dg-transient-micm--profiles-in-account (account-id)
-  "Return ((PROFILE . ROLE) ...) from ~/.aws/config for ACCOUNT-ID.
-
-Handles both shapes the file can hold. Hand-written and older entries
-carry `sso_account_id' / `sso_role_name' lines; the ones `aws-sso setup
-profiles' generates instead carry a single `credential_process' line with
-the role's ARN, and no account or role key at all. Matching only the
-first shape silently finds nothing for newly refreshed profiles."
-  (let (found)
-    (with-temp-buffer
-      (insert-file-contents (f-expand "~/.aws/config"))
-      ;; sso_account_id / sso_role_name pairs
-      (goto-char (point-min))
-      (let ((re (format (concat "\\[profile \\([^]]+\\)\\]\n"
-                                "[^[]*sso_account_id = %s\n"
-                                "[^[]*sso_role_name = \\([^ \t\n]+\\)")
-                        account-id)))
-        (while (re-search-forward re nil t)
-          (push (cons (match-string 1) (match-string 2)) found)))
-      ;; credential_process entries, role taken from the ARN
-      (goto-char (point-min))
-      (let ((re (format (concat "\\[profile \\([^]]+\\)\\]\n"
-                                "[^[]*credential_process = [^\n]*"
-                                "arn:aws:iam::%s:role/\\([^ \t\n]+\\)")
-                        account-id)))
-        (while (re-search-forward re nil t)
-          (push (cons (match-string 1) (match-string 2)) found))))
-    (nreverse found)))
-
-(defun dg-transient-micm--profile-for-account (account-id roles)
-  "Return the ~/.aws/config profile for ACCOUNT-ID with the best of ROLES.
-ROLES is consulted in order, so a preferred role beats a fallback. Matched
-as a prefix, because aws-sso appends a hash to role names
-\(automation-access-91b319d) while callers name the bare role."
-  (let ((found (dg-transient-micm--profiles-in-account account-id)))
-    (cl-loop for role in roles
-             for hit = (--find (s-prefix-p role (cdr it)) found)
-             when hit return (car hit))))
-
-(defun dg-transient-micm--identity-override (project stack &optional mutating)
-  "Return (ACCOUNT-ID . ROLES) from `dg-transient-micm--identity-overrides'.
-ROLES is the rule's apply list when MUTATING, else its preview list."
-  (cl-loop for (project-re stack-re account-id apply-roles preview-roles)
-           in dg-transient-micm--identity-overrides
-           when (and project (string-match-p project-re project)
-                     (or (null stack-re)
-                         (and stack (string-match-p stack-re stack))))
-           return (cons account-id
-                        (if mutating
-                            apply-roles
-                          (or preview-roles apply-roles)))))
-
-(defun dg-transient-micm--resolve-identity (stack &optional project root mutating)
-  "Return (PROFILE . ACCOUNT-ID) for STACK and PROJECT, or nil for no AWS.
-
-MUTATING selects which role to ask for: the apply role when the pulumi
-operation changes infrastructure, the read-only preview role otherwise.
-They are distinct SSO permission sets with distinct trust, so guessing
-here surfaces later as AccessDenied from `sts:AssumeRole'.
-
-ACCOUNT-ID comes from the stack's own `deployment.identity.aws.stack'
-resolved through micm's account mapping, so it is what the stack declares
-it targets -- never merely the account whichever profile we picked happens
-to belong to. `dg-transient-micm--login-command' asserts against it, which
-is only meaningful because the two are derived independently.
-
-PROFILE is the automation role for that account when ~/.aws/config has
-one. When it does not, the legacy name dispatch supplies a profile but
-ACCOUNT-ID stays the declared one, so a wrong guess trips the assertion
-instead of quietly satisfying it.
-
-Returns nil when the stack declares no AWS identity, which callers treat
-as `needs no credentials' rather than as an error -- see
-`dg-transient-micm--no-identity-command'.
-
-ROOT is the infra checkout to read from, defaulting to the main one. The
-run itself happens under `uv run --directory <worktree>', so reading the
-identity from anywhere else answers a question about a different revision
-of the stack: a branch that adds the identity block looks like a stack
-that has none."
-  (let* ((root (or root dg-transient-micm--infra-dir))
-         (mutating (or mutating (not dg-transient-micm--prefer-preview-roles)))
-         (pulumi-file (f-join (f-expand root) "projects" project
-                              (format "Pulumi.%s.yaml" stack)))
-         (pulumi-file-expanded (f-expand pulumi-file)))
-
-    (if (not (f-exists-p pulumi-file-expanded))
-        ;; No file, so no declared identity and nothing to assert against.
-        nil
-
-      ;; Dynamic lookup
-      (let* ((pulumi-config (with-temp-buffer
-                              (insert-file-contents pulumi-file-expanded)
-                              (yaml-parse-string (buffer-string)
-                                                 :object-type 'alist
-                                                 :sequence-type 'list)))
-             (aws-identity (alist-get 'aws
-                                      (alist-get 'identity
-                                                 (alist-get 'deployment
-                                                            (alist-get 'modular:platform
-                                                                       (alist-get 'config pulumi-config))))))
-             (aws-stack-name (alist-get 'stack aws-identity))
-             ;; The identity block names the workspace stack that *owns* the
-             ;; credentials, which is usually a different project than the one
-             ;; being run. Overrides must key on that, not on the project path:
-             ;; networking/shared_vpc and org/workspaces/qualcomm declare the
-             ;; same identity and so need the same role.
-             (identity-project (or (alist-get 'project aws-identity) project))
-             (override (or (dg-transient-micm--identity-override
-                            identity-project aws-stack-name mutating)
-                           (dg-transient-micm--identity-override
-                            project stack mutating))))
-
-        (cond
-         ;; An override wins outright: it exists precisely for identities the
-         ;; derived path gets wrong or cannot see.
-         (override
-          (let* ((account-id (car override))
-                 (roles (cdr override))
-                 (profile (dg-transient-micm--profile-for-account account-id roles)))
-            (unless profile
-              (user-error
-               "No profile for account %s with role %s in ~/.aws/config — run `aws-sso setup profiles --force' to refresh, then log in"
-               account-id (car roles)))
-            (cons profile account-id)))
-
-         ((not aws-stack-name)
-          nil)
-
-         (t
-
-          (let* ((account-mapping-file (f-join (f-expand root) "tools/micm/aws_account_mapping.yaml"))
-                 (account-mapping (with-temp-buffer
-                                    (insert-file-contents account-mapping-file)
-                                    (yaml-parse-string (buffer-string)
-                                                       :object-type 'alist
-                                                       :sequence-type 'list)))
-                 (account-id-raw (alist-get (intern aws-stack-name) account-mapping))
-                 (account-id (if (integerp account-id-raw)
-                                 (format "%012d" account-id-raw)
-                               account-id-raw))
-                 (profile (or (and account-id
-                                   (dg-transient-micm--profile-for-account
-                                    account-id
-                                    (if mutating
-                                        dg-transient-micm--default-apply-roles
-                                      dg-transient-micm--default-preview-roles)))
-                              (dg-transient-micm--get-aws-role-legacy stack project))))
-
-            ;; Pair the profile with the *declared* account, not with its own.
-            ;; Asserting a guessed profile against the account that profile
-            ;; belongs to would compare a number to itself and always pass.
-            ;;
-            ;; account-id is nil for the identities the mapping does not name
-            ;; -- prod-aws-global and aws-global between them cover 86 stacks,
-            ;; and both point at identity stacks whose account lives in pulumi
-            ;; state rather than any yaml. Still log in; just do not claim to
-            ;; have verified where. micm returns early on these as well.
-            (when profile
-              (cons profile account-id)))))))))
-
-(defun dg-transient-micm--get-aws-role (stack &optional project root)
-  "Return just the AWS profile for STACK and PROJECT under ROOT.
-See `dg-transient-micm--resolve-identity', which also yields the account
-the run must land in."
-  (car (dg-transient-micm--resolve-identity stack project root)))
-
-(defun dg-transient-micm--get-aws-role-legacy (stack &optional project)
-  "Legacy manual dispatch for AWS roles based on stack/project names."
-  (cond
-
-   ((s-contains-p "dns" project) "modular.com.super-user-8ed90a7")
-   ((s-contains-p "dev" stack) "modular.com.super-user-8ed90a7")
-   ((s-contains-p "github" stack) "modular.com.super-user-8ed90a7")
-   ((s-contains-p "karpenter" stack) "modular.com.super-user-8ed90a7")
-   ((s-contains-p "platform" stack) "modular.com.super-user-8ed90a7")
-   ((or (s-contains-p "external" project)
-        (s-contains-p "destination" project)
-        (s-contains-p "mammoth" project))
-    (if (or (s-contains-p "staging" stack)
-            (s-contains-p "external" stack))
-        "external-staging-4afbf9a6.automation-access-91b319d"
-      "external-prod-8e65a7d5.automation-access-91b319d"))
-
-   ((s-contains-p "networking" project)
-    (if (s-contains-p "staging" stack)
-        "networking-staging-2875ef80.automation-access-91b319d"
-      "networking-prod-3bdb3844.automation-prev-access-0a74a01"))
-
-   ((s-contains-p "workspaces" project) "Management.AdministratorAccess")
-   ((s-contains-p "management" project) "Management.AdministratorAccess")
-
-   ((s-contains-p "east1" stack) "internal-dev-workloads-ef01a06b.automation-access-91b319d")
-   ((and (s-contains-p "prod" stack)
-         (not (s-contains-p "staging" stack))) "internal-prod-c6646158.automation-access-91b319d")
-   ((s-contains-p "staging" stack) "internal-staging-c56d17e7.automation-access-91b319d")
-
-   (t (completing-read "Select AWS profile: "
-                       (->> (shell-command-to-string "aws configure list-profiles")
-                            (s-split "\n")
-                            (--filter (s-contains-p "automation-access" it)))))))
 
 (defun dg-transient-micm--open-export (file)
   "Open FILE, the just-written pulumi state export, for editing."
@@ -1064,25 +710,17 @@ and no timeout — a failed export simply never fires the callback."
       (dg-transient-micm-execute (format "stack import --file %s" (shell-quote-argument import-file)) args))))
 
 (defun dg-transient-micm-fetch-urns (project stack &optional worktree)
-  "Read the URNs in PROJECT/STACK, authenticating first.
-Resolves the identity from WORKTREE when given, for the same reason
-`dg-transient-micm--resolve-identity' takes a root.
+  "Read the URNs in PROJECT/STACK, running micm from WORKTREE when given.
 
-Shares the login chain with the run path, so this reaches
-`--show-secrets' only after the same account assertion. The steps are
-`&&'-joined for that reason: the old `;' separators ran the micm command
-even when the login before it had failed."
+micm handles its own cloud login. It skips that when stdin is not a tty,
+which is the case here, so this depends on whatever credentials the
+environment already carries."
   (let* ((root (or worktree dg-transient-micm--infra-dir))
-         ;; Reading URNs mutates nothing, so the preview role suffices.
-         (identity (dg-transient-micm--resolve-identity stack project worktree nil))
          (kubie-export-command (dg-transient-micm-kubie-command stack))
-         (auth-command (if identity
-                           (dg-transient-micm--login-command (car identity) (cdr identity))
-                         (dg-transient-micm--no-identity-command project stack)))
          (micm-command (format "micm pulumi --project %s --stack %s -- stack --show-urns --show-secrets" project stack))
-         (full-command (format "cd %s && %s && %s && %s 2>/dev/null"
+         (full-command (format "cd %s && %s && %s 2>/dev/null"
                                (shell-quote-argument (f-expand root))
-                               kubie-export-command auth-command micm-command))
+                               kubie-export-command micm-command))
          (output (shell-command-to-string full-command)))
     (->> output
          (s-split "\n")
@@ -1231,37 +869,6 @@ so it is safe to call from a process sentinel."
       (setenv "AWS_PROFILE" profile)
       (setq dg-modular-aws-profile profile)
       t)))
-
-(defun dg-transient-micm--sync-aws-env-async (profile)
-  "Refresh Emacs's AWS env and ~/.aws/credentials for PROFILE in the background.
-Assumes an SSO session already exists — call this only after a login has
-succeeded — so `aws-sso eval' returns promptly and never prompts. Uses
-`make-process' so the Emacs UI is never blocked."
-  (when profile
-    (let* ((sso-arg (dg-transient-micm--get-sso-arg profile))
-           (buf (generate-new-buffer " *dg-aws-sso-eval*")))
-      (make-process
-       :name "dg-aws-sso-eval"
-       :buffer buf
-       :noquery t
-       :connection-type 'pipe
-       :command (list shell-file-name "-lc"
-                      (format "aws-sso eval %s --no-region --profile=%s"
-                              sso-arg profile))
-       :sentinel
-       (lambda (proc _event)
-         (when (memq (process-status proc) '(exit signal))
-           (let ((code (process-exit-status proc))
-                 (output (and (buffer-live-p buf)
-                              (with-current-buffer buf (buffer-string)))))
-             (when (buffer-live-p buf) (kill-buffer buf))
-             (cond
-              ((not (zerop code))
-               (message "AWS env sync for %s failed (exit %d)" profile code))
-              ((dg-transient-micm--apply-aws-eval-output profile output)
-               (message "AWS env synced in background for %s" profile))
-              (t
-               (message "AWS env sync for %s returned no credentials" profile))))))))))
 
 (defun dg-transient-aws-sso-set-emacs-env (profile)
   "Set AWS environment variables in Emacs from aws-sso eval output.
