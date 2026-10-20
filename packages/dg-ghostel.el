@@ -34,18 +34,56 @@ display produced extra splits and crushed windows."
   (select-window (split-window-right))
   (ghostel '(4)))
 
+(defvar dg-ghostel-switch-exclude-regexp "\\`\\*pulumi\\*")
+
+(defvar-local dg-ghostel--last-command nil)
+
+(defvar-local dg-ghostel--last-command-time nil)
+
+(defvar-local dg-ghostel--seed-head nil)
+
+(defun dg-ghostel--note-command (&rest _)
+  (let ((head (car ghostel--line-mode-history)))
+    (setq dg-ghostel--last-command-time (current-time))
+    (unless (eq head dg-ghostel--seed-head)
+      (setq dg-ghostel--last-command head))))
+
+(defun dg-ghostel--switch-buffers ()
+  (let ((bufs (--filter (with-current-buffer it
+                          (and (derived-mode-p 'ghostel-mode)
+                               (not (string-match-p dg-ghostel-switch-exclude-regexp
+                                                    (buffer-name it)))))
+                        (buffer-list))))
+    (-sort (lambda (a b)
+             (let ((ta (buffer-local-value 'dg-ghostel--last-command-time a))
+                   (tb (buffer-local-value 'dg-ghostel--last-command-time b)))
+               (cond ((and ta tb) (time-less-p tb ta))
+                     (ta t)
+                     (tb nil))))
+           bufs)))
+
+(defun dg-ghostel--switch-annotation (name)
+  (when-let* ((buf (get-buffer name))
+              (cmd (buffer-local-value 'dg-ghostel--last-command buf)))
+    (concat "  " (propertize (s-truncate 70 (s-collapse-whitespace cmd))
+                             'face 'completions-annotations))))
+
 (defun dg-ghostel-switch-or-create ()
   (interactive)
-  (let ((terminals (->> (buffer-list)
-                        (--filter (with-current-buffer it
-                                    (derived-mode-p 'ghostel-mode)))
-                        (-map 'buffer-name))))
-    (if terminals
-        (let ((buf (completing-read "Ghostel: " terminals)))
-          (if (get-buffer buf)
-              (switch-to-buffer buf)
-            (dg-ghostel-new-here)))
-      (dg-ghostel-new-here))))
+  (let ((bufs (dg-ghostel--switch-buffers)))
+    (if (null bufs)
+        (dg-ghostel-new-here)
+      (let* ((names (-map #'buffer-name bufs))
+             (table (lambda (string pred action)
+                      (if (eq action 'metadata)
+                          '(metadata (display-sort-function . identity)
+                                     (cycle-sort-function . identity)
+                                     (annotation-function . dg-ghostel--switch-annotation))
+                        (complete-with-action action names string pred))))
+             (choice (completing-read "Ghostel: " table)))
+        (if (get-buffer choice)
+            (switch-to-buffer choice)
+          (dg-ghostel-new-here))))))
 
 (defun dg-ghostel-exec (&optional cmd _sentinel-arg)
   (interactive)
@@ -148,7 +186,8 @@ display produced extra splits and crushed windows."
 (defun dg-ghostel--seed-line-history ()
   (setq ghostel--line-mode-history
         (seq-take (dg-ghostel--dedup (dg-ghostel--history-file-lines))
-                  ghostel-line-mode-history-size)))
+                  ghostel-line-mode-history-size)
+        dg-ghostel--seed-head (car ghostel--line-mode-history)))
 
 (defun dg-ghostel-history-search ()
   (interactive)
@@ -240,6 +279,7 @@ display produced extra splits and crushed windows."
      (if (= (with-syntax-table (standard-syntax-table) (char-syntax ch)) ?w) "w" ".")
      ghostel-mode-syntax-table))
   (add-hook 'ghostel-inhibit-anchor-functions #'dg-ghostel--bold-submitted-input)
+  (add-hook 'ghostel-command-start-functions #'dg-ghostel--note-command)
   (add-hook 'ghostel-mode-hook
             (lambda ()
               (add-hook 'pre-command-hook #'dg-ghostel--roam-on-nav nil t)
