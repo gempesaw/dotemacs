@@ -27,6 +27,27 @@ and when it is loaded but connected to nothing."
              (apply #'derived-mode-p dg-kubectl-shell-modes))
     (kubectl-shell-prefix)))
 
+(defun dg-kubectl--prompt-line ()
+  "Shell to paint the cluster onto the prompt, the way `mk connect' does.
+Red when the identity can write, green when it cannot, because the whole
+point is that an escalated terminal should not look like every other one.
+
+Written for either shell rather than guessing which: Ghostty starts a login
+shell and the comint fallback starts `shell-file-name', and those are not
+the same thing here. mk gets to know -- it spawns the shell itself -- and we
+do not."
+  (when (and (fboundp 'kubectl-mk-nickname)
+             (not (s-blank? (bound-and-true-p kubectl-current-cluster))))
+    (let ((label (format "%s:%s"
+                         (kubectl-mk-nickname kubectl-current-cluster)
+                         kubectl-current-role))
+          (zsh (if (bound-and-true-p kubectl-current-write) "red" "green"))
+          (bash (if (bound-and-true-p kubectl-current-write) "31" "32")))
+      (format (concat "if [ -n \"$ZSH_VERSION\" ]; "
+                      "then PROMPT=\"%%F{%s}(%s)%%f $PROMPT\"; "
+                      "else PS1=\"\\[\\e[%sm\\](%s)\\[\\e[0m\\] $PS1\"; fi")
+              zsh label bash label))))
+
 (defun dg-kubectl--seed-shell (fn &rest args)
   "Hand a shell created from a kubectl buffer that buffer's cluster.
 Only a newly created one. Switching to a shell that already exists leaves
@@ -37,12 +58,14 @@ wrong place.
 Only an interactive call, too. kubectl.el opens its own shells through these
 same commands, and has already put the identity on the command line it is
 about to submit; seeding here as well would just export everything twice."
-  (let ((identity (and (called-interactively-p 'any) (dg-kubectl--identity)))
+  (let ((setup (and (called-interactively-p 'any)
+                    (when-let* ((identity (dg-kubectl--identity)))
+                      (s-join " " (delq nil (list identity (dg-kubectl--prompt-line)))))))
         (existing (buffer-list)))
 
     (prog1 (apply fn args)
-      (when (and identity (not (memq (current-buffer) existing)))
-        (dg-maybe-ghostel-submit identity)))))
+      (when (and setup (not (memq (current-buffer) existing)))
+        (dg-maybe-ghostel-submit setup)))))
 
 (advice-add 'dg-maybe-ghostel-switch-or-create :around #'dg-kubectl--seed-shell)
 (advice-add 'dg-maybe-ghostel-new-here :around #'dg-kubectl--seed-shell)
