@@ -364,6 +364,15 @@ to produce the displayed string.")
                 (setf (slot-value ob 'value) dg-transient-micm--worktree))
   :reader #'dg-transient-micm-read-worktree)
 
+(defun dg-transient-micm--stack-fqn (project stack)
+  (format "modular/%s/%s" (s-replace "/" "_" project) stack))
+
+(defun dg-transient-micm--scope-to-stack (sub-command fqn)
+  (let* ((tokens (s-split " " sub-command))
+         (lead (--take-while (not (s-prefix-p "-" it)) tokens))
+         (rest (-drop (length lead) tokens)))
+    (s-join " " (-concat lead (list "--stack" fqn) rest))))
+
 (defun dg-transient-micm-kubie-command (stack)
   (let ((cluster (cond
                   ((s-contains-p "dev" stack) "ci-dev-eks-cluster-74fc2c4")
@@ -584,10 +593,15 @@ ON-COMPLETE, when given, is a thunk run after the pulumi command exits 0."
            (target-argument (if target
                                 (format "--target '%s' --target-dependents" target)
                               ""))
-           (pulumi-passthrough-command (if pulumi-sub-command
+           (scoped-sub-command
+            (and pulumi-sub-command
+                 (dg-transient-micm--scope-to-stack
+                  pulumi-sub-command
+                  (dg-transient-micm--stack-fqn project stack))))
+           (pulumi-passthrough-command (if scoped-sub-command
                                            (if target
-                                               (format "-- %s %s" pulumi-sub-command target-argument)
-                                             (format "-- %s" pulumi-sub-command))
+                                               (format "-- %s %s" scoped-sub-command target-argument)
+                                             (format "-- %s" scoped-sub-command))
                                          ""))
            (micm-runner (if worktree
                             (format "uv run --directory %s micm" (shell-quote-argument worktree))
@@ -717,7 +731,11 @@ which is the case here, so this depends on whatever credentials the
 environment already carries."
   (let* ((root (or worktree dg-transient-micm--infra-dir))
          (kubie-export-command (dg-transient-micm-kubie-command stack))
-         (micm-command (format "micm pulumi --project %s --stack %s -- stack --show-urns --show-secrets" project stack))
+         (micm-command (format "micm pulumi --project %s --stack %s -- %s"
+                               project stack
+                               (dg-transient-micm--scope-to-stack
+                                "stack --show-urns --show-secrets"
+                                (dg-transient-micm--stack-fqn project stack))))
          (full-command (format "cd %s && %s && %s 2>/dev/null"
                                (shell-quote-argument (f-expand root))
                                kubie-export-command micm-command))
