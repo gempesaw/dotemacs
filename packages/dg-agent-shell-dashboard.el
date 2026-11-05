@@ -950,7 +950,7 @@ relaxing the on-store truncation cap to widen existing rows."
       ("M" "Start NEW Session (pick repo)" agent-shell-dashboard-start-new-session-pick-repo)
       ("b" "Switch to Buffer" dg/agent-shell-dashboard-switch-to-buffer)
       ("r" "Reload current session" dg/agent-shell-dashboard-reload-current)
-      ("F" "Fork (resume in new buffer)" dg/agent-shell-dashboard-fork-current)]
+      ("F" "Fork into a new session" dg/agent-shell-dashboard-fork-current)]
      ["Send to Agent"
       ("s" "Ask (bare prompt)" dg/agent-shell-dashboard-ask)
       ("x" "Execute with context" dg/agent-shell-dashboard-execute-request)
@@ -983,15 +983,25 @@ relaxing the on-store truncation cap to widen existing rows."
         (call-interactively #'agent-shell-reload))))
 
   (defun dg/agent-shell-dashboard-fork-current ()
-    "Fork the default agent-shell session into a new buffer."
+    "Fork the default agent-shell session into one with its own id.
+Asks the agent to fork, which copies the conversation into a new
+session with a new id and its own transcript.  Resuming the id into a
+second buffer -- what this used to do -- left both conversations
+writing into a single transcript tree, of which a later resume replays
+only one branch, so whichever half lost the race came back missing."
     (interactive)
-    (let* ((source (dg/agent-shell-dashboard--default-buffer))
-           (data (or (agent-shell-dashboard--buffer-session-data source)
-                     (user-error "Source buffer has no active session")))
-           (new-buffer (agent-shell-dashboard--resume-session data)))
-      (when new-buffer
-        (pop-to-buffer new-buffer)
-        (message "Forked %s -> %s" (buffer-name source) (buffer-name new-buffer)))))
+    (let ((source (dg/agent-shell-dashboard--default-buffer)))
+      (if (agent-shell-dashboard--fork-capable-p source)
+          (progn
+            (with-current-buffer source (agent-shell-fork))
+            (message "Forking %s into its own session..." (buffer-name source)))
+        (let* ((data (or (agent-shell-dashboard--buffer-session-data source)
+                         (user-error "Source buffer has no active session")))
+               (new-buffer (agent-shell-dashboard--resume-session data)))
+          (when new-buffer
+            (pop-to-buffer new-buffer)
+            (message "Resumed %s; it shares the original's session id"
+                     (buffer-name new-buffer)))))))
 
   (defun dg/agent-shell-dashboard-transient-menu ()
     "Save current buffer and invoke the agent-shell transient menu."
