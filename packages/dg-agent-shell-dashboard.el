@@ -654,6 +654,16 @@ mentioned, falls back to `magit-status' in the session's directory."
   ;; so a cheap scan of the first couple KB of each file recovers the
   ;; mapping even for sessions whose buffer is long gone.
 
+  (defvar dg/agent-shell-dashboard--transcript-session-id-re
+    (rx line-start
+        (or (seq "**Session ID:**" (+ space))
+            (seq "session_id:" (+ space) "\""))
+        (group (+ (any hex ?-))))
+    "Matches a transcript's session id in either header format.
+agent-shell wrote `**Session ID:** <id>' and now writes a YAML
+frontmatter block with `session_id: \"<id>\"'.  Both forms are read, so
+the index spans transcripts from either side of that change.")
+
   (defvar dg/agent-shell-dashboard--transcript-index-cache (make-hash-table :test 'equal)
     "Cache of DIR -> (MTIME . HASH of session-id -> transcript path).")
 
@@ -697,8 +707,8 @@ interactive picker."
               (ignore-errors
                 (insert-file-contents file nil 0 2048)
                 (goto-char (point-min))
-                (when (re-search-forward "^\\*\\*Session ID:\\*\\* +\\([0-9a-fA-F-]+\\)"
-                                         nil t)
+                (when (re-search-forward
+                       dg/agent-shell-dashboard--transcript-session-id-re nil t)
                   (let ((id (match-string 1)))
                     (puthash id (cons file (gethash id index)) index))))))
           (puthash dir (cons mtime index)
