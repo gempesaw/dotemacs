@@ -432,7 +432,7 @@ that owns the worktree the context comes from, then the default."
     "Override the dashboard's row send: viewport edit mode + queueing.
 The upstream `agent-shell-prompt-compose' refuses while the agent
 is busy; this wrapper bypasses that by submitting on C-c C-c via
-`agent-shell-queue-request'."
+`agent-shell-dashboard--queue-prompt'."
     (interactive)
     (let* ((row (or (get-text-property (point) 'dg-row)
                     (user-error "No dashboard row at point")))
@@ -517,7 +517,7 @@ number."
              (message-text (format "%s\n\n%s" error-text context-text)))
 
         (with-current-buffer shell-buffer
-          (agent-shell-queue-request message-text)))))
+          (agent-shell-dashboard--queue-prompt message-text)))))
 
   ;; ----------------------------------------------------------------
   ;; Diff the worktree a session works in
@@ -878,7 +878,7 @@ relaxing the on-store truncation cap to widen existing rows."
                 (setq agent-shell-dashboard--summary-pending nil)
                 (condition-case nil
                     (progn
-                      (agent-shell-queue-request agent-shell-dashboard-summary-prompt)
+                      (agent-shell-dashboard--queue-prompt agent-shell-dashboard-summary-prompt)
                       (setq agent-shell-dashboard--summary-pending t)
                       (run-with-timer 5 nil
                                       #'agent-shell-dashboard--poll-for-summary
