@@ -835,6 +835,16 @@ inlined for immediate orientation."
   ;; Generate all summaries (manual force-capture)
   ;; ----------------------------------------------------------------
 
+  (defun dg/agent-shell-dashboard-summarize-session ()
+    (interactive)
+    (let ((buffer (if (derived-mode-p 'agent-shell-dashboard-mode)
+                      (dg/agent-shell-dashboard--row-buffer)
+                    (dg/agent-shell-dashboard--default-buffer))))
+      (with-current-buffer buffer
+        (setq agent-shell-dashboard--summary-pending t)
+        (agent-shell-dashboard--queue-prompt agent-shell-dashboard-summary-prompt))
+      (message "Summarizing %s" (buffer-name buffer))))
+
   (defun dg/agent-shell-dashboard-generate-all-summaries (&optional force)
     "Generate summaries for all agent-shell buffers.
 First tries to extract from existing buffer content, then queues
@@ -924,6 +934,7 @@ relaxing the on-store truncation cap to widen existing rows."
       ("t" "Restore context from transcript"
        dg/agent-shell-dashboard-restore-context-from-transcript)]
      ["Summary"
+      ("S" "Summarize this session" dg/agent-shell-dashboard-summarize-session)
       ("T" "Generate All Summaries" dg/agent-shell-dashboard-generate-all-summaries)]
      ["Persistence"
       ("d" "Diff session worktree" dg/agent-shell-dashboard-diff-session)
