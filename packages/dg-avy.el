@@ -11,4 +11,11 @@
                    ?z ?x ?c ?v ?b ?n ?m
                    ?a ?s ?d ?f ?g ?h ?j ?k ?l
                    )
-        avy-timeout-seconds 0.1))
+        avy-timeout-seconds 0.1)
+
+  ;; Upstream treats every char as visible when
+  ;; `buffer-invisibility-spec' is t (the default), so it scans and
+  ;; overlays collapsed agent-shell tool-call bodies.
+  (defun dg/avy--visible-p (pos)
+    (not (invisible-p pos)))
+  (advice-add 'avy--visible-p :override #'dg/avy--visible-p))
