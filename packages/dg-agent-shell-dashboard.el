@@ -47,6 +47,8 @@ Output only those two lines, nothing else.")
   (require 'transient)
 
   (agent-shell-dashboard-setup)
+  (require 'agent-shell-dashboard-web)
+  (agent-shell-dashboard-web-start)
 
   ;; Suppress `agent-shell-viewport--clean-up's "Kill shell session
   ;; too?" prompt — closing a compose viewport should never offer to
