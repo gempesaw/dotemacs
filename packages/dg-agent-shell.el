@@ -35,7 +35,8 @@ Returns empty string if not found."
   (setq agent-shell-prefer-viewport-interaction nil
         agent-shell-session-strategy 'new
         agent-shell-header-style nil
-        agent-shell-show-welcome-message nil)
+        agent-shell-show-welcome-message nil
+        agent-shell-persistent-prompt-enabled nil)
   (setq agent-shell-mcp-servers
         `(((name . "linear")
            (type . "http")
@@ -60,6 +61,18 @@ Returns empty string if not found."
           (lambda ()
             (setq-local corfu-auto nil)
             (remove-hook 'post-command-hook #'corfu--auto-post-command t)))
+
+;; After a cancelled turn, agent-shell asks whether to send what's still
+;; queued.  The answer is always yes, and the question blocks all of Emacs
+;; until it's answered, including from the web dashboard, which can't.
+(defun dg/agent-shell-continue-queue-after-cancel (orig prompt &rest args)
+  (if (and (stringp prompt)
+           (string-prefix-p "Pending prompts:" prompt)
+           (string-match-p "Continue\\? *\\'" prompt))
+      t
+    (apply orig prompt args)))
+
+(advice-add 'y-or-n-p :around #'dg/agent-shell-continue-queue-after-cancel)
 
 (provide 'dg-agent-shell)
 ;;; dg-agent-shell.el ends here
