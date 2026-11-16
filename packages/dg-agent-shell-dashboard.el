@@ -928,7 +928,8 @@ relaxing the on-store truncation cap to widen existing rows."
       ("b" "Switch to Buffer" dg/agent-shell-dashboard-switch-to-buffer)
       ("r" "Reload current session" dg/agent-shell-dashboard-reload-current)
       ("F" "Fork into a new session" dg/agent-shell-dashboard-fork-current)
-      ("U" "Unfork back into its family" agent-shell-dashboard-unfork)]
+      ("U" "Unfork back into its family" agent-shell-dashboard-unfork)
+      ("m" "Merge into another session" agent-shell-dashboard-merge)]
      ["Send to Agent"
       ("s" "Ask (bare prompt)" dg/agent-shell-dashboard-ask)
       ("x" "Execute with context" dg/agent-shell-dashboard-execute-request)
