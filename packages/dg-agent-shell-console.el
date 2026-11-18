@@ -220,5 +220,24 @@
 (with-eval-after-load 'ghostel
   (define-key ghostel-mode-map (kbd "C-c ~") #'dg/agent-shell-console-toggle))
 
+(defun dg/agent-shell-console-web-run (session command)
+  (let ((console (dg/agent-shell-console--get session)))
+    (dg/agent-shell-console--show console)
+    (dg/agent-shell-console--submit console command)))
+
+(defun dg/agent-shell-console-web-text (session)
+  (let ((console (buffer-local-value 'dg/agent-shell-console--buffer session)))
+    (if (buffer-live-p console)
+        (with-current-buffer console
+          (string-trim-right
+           (buffer-substring-no-properties (max (point-min) (- (point-max) 8000))
+                                           (point-max))))
+      "")))
+
+(with-eval-after-load 'agent-shell-dashboard-web
+  (setq agent-shell-dashboard-web-console-run-function #'dg/agent-shell-console-web-run
+        agent-shell-dashboard-web-console-split-function #'dg/agent-shell-console--commands
+        agent-shell-dashboard-web-console-text-function #'dg/agent-shell-console-web-text))
+
 (provide 'dg-agent-shell-console)
 ;;; dg-agent-shell-console.el ends here
