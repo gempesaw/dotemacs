@@ -237,7 +237,9 @@
 (with-eval-after-load 'agent-shell-dashboard-web
   (setq agent-shell-dashboard-web-console-run-function #'dg/agent-shell-console-web-run
         agent-shell-dashboard-web-console-split-function #'dg/agent-shell-console--commands
-        agent-shell-dashboard-web-console-text-function #'dg/agent-shell-console-web-text))
+        agent-shell-dashboard-web-console-text-function #'dg/agent-shell-console-web-text
+        agent-shell-dashboard-web-console-open-function
+        (lambda (session) (dg/agent-shell-console--show (dg/agent-shell-console--get session)))))
 
 (provide 'dg-agent-shell-console)
 ;;; dg-agent-shell-console.el ends here
