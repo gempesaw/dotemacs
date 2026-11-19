@@ -250,10 +250,14 @@ Sets the transient's `--worktree=' value so the pulumi run happens via
 
 
 
+(defun dg-transient-micm--aws-sso-command (command)
+  (let ((process-environment (--remove (s-starts-with? "AWS_" it) process-environment)))
+    (shell-command-to-string command)))
+
 (defun dg-transient-micm-read-profile (prompt initial-input history)
   (let ((profile (completing-read prompt
                                   (->> "aws-sso list Profile --csv --sso modular && aws-sso list Profile --csv --sso legacy"
-                                       (shell-command-to-string)
+                                       (dg-transient-micm--aws-sso-command)
                                        (s-split "\n")
                                        (--filter it)
                                        (setq dg-transient-micm-aws-account-roles))
@@ -894,7 +898,7 @@ Also writes credentials to ~/.aws/credentials under the profile name.
 Blocks on the SSO browser flow — used by the interactive profile transient,
 where waiting is the point. Pulumi runs use the async path instead."
   (let* ((sso-argument (dg-transient-micm--get-sso-arg profile))
-         (output (shell-command-to-string
+         (output (dg-transient-micm--aws-sso-command
                   (format "aws-sso login %s && aws-sso eval %s --no-region --profile=%s"
                           sso-argument sso-argument profile))))
     (dg-transient-micm--apply-aws-eval-output profile output)
