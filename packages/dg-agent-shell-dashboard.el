@@ -931,6 +931,7 @@ relaxing the on-store truncation cap to widen existing rows."
       ("D" "Fork, unlinked from this one" dg/agent-shell-dashboard-fork-detached-current)
       ("U" "Unfork back into its family" agent-shell-dashboard-unfork)
       ("m" "Merge into another session" agent-shell-dashboard-merge)
+      ("h" "Hand off to another session" agent-shell-dashboard-hand-off)
       ("!" "Run a shell snippet yourself" dg/agent-shell-console-run-snippet)
       ("~" "Toggle the session's console" dg/agent-shell-console-toggle)]
      ["Send to Agent"
