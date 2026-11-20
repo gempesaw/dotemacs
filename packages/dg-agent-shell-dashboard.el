@@ -928,6 +928,7 @@ relaxing the on-store truncation cap to widen existing rows."
       ("b" "Switch to Buffer" dg/agent-shell-dashboard-switch-to-buffer)
       ("r" "Reload current session" dg/agent-shell-dashboard-reload-current)
       ("F" "Fork into a new session" dg/agent-shell-dashboard-fork-current)
+      ("D" "Fork, unlinked from this one" dg/agent-shell-dashboard-fork-detached-current)
       ("U" "Unfork back into its family" agent-shell-dashboard-unfork)
       ("m" "Merge into another session" agent-shell-dashboard-merge)
       ("!" "Run a shell snippet yourself" dg/agent-shell-console-run-snippet)
@@ -941,6 +942,7 @@ relaxing the on-store truncation cap to widen existing rows."
        dg/agent-shell-dashboard-restore-context-from-transcript)]
      ["Summary"
       ("S" "Summarize this session" dg/agent-shell-dashboard-summarize-session)
+      ("e" "Set the summary yourself" dg/agent-shell-dashboard-set-summary-current)
       ("T" "Generate All Summaries" dg/agent-shell-dashboard-generate-all-summaries)]
      ["Persistence"
       ("d" "Diff session worktree" dg/agent-shell-dashboard-diff-session)
@@ -984,6 +986,17 @@ only one branch, so whichever half lost the race came back missing."
             (pop-to-buffer new-buffer)
             (message "Resumed %s; it shares the original's session id"
                      (buffer-name new-buffer)))))))
+
+  (defun dg/agent-shell-dashboard-fork-detached-current ()
+    (interactive)
+    (pop-to-buffer
+     (agent-shell-dashboard-fork-buffer-detached
+      (dg/agent-shell-dashboard--default-buffer))))
+
+  (defun dg/agent-shell-dashboard-set-summary-current ()
+    (interactive)
+    (with-current-buffer (dg/agent-shell-dashboard--default-buffer)
+      (call-interactively #'agent-shell-dashboard-set-summary)))
 
   (defun dg/agent-shell-dashboard-transient-menu ()
     "Save current buffer and invoke the agent-shell transient menu."
