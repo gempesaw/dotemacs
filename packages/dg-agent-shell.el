@@ -31,6 +31,7 @@ Returns empty string if not found."
   (agent-shell-highlight-blocks t)
   (agent-shell-anthropic-default-model-id "claude-opus-5-5")
   (agent-shell-anthropic-default-session-mode-id "bypassPermissions")
+  (agent-shell-show-busy-indicator nil)
   :config
   (setq agent-shell-prefer-viewport-interaction nil
         agent-shell-session-strategy 'new
@@ -73,6 +74,16 @@ Returns empty string if not found."
     (apply orig prompt args)))
 
 (advice-add 'y-or-n-p :around #'dg/agent-shell-continue-queue-after-cancel)
+
+(defvar-local dg/agent-shell-mode-line-cache nil)
+
+(defun dg/agent-shell-cached-mode-line (orig)
+  (if (and dg/agent-shell-mode-line-cache
+           (< (float-time (time-subtract nil (car dg/agent-shell-mode-line-cache))) 5))
+      (cdr dg/agent-shell-mode-line-cache)
+    (cdr (setq dg/agent-shell-mode-line-cache (cons (current-time) (funcall orig))))))
+
+(advice-add 'agent-shell--mode-line-format :around #'dg/agent-shell-cached-mode-line)
 
 (provide 'dg-agent-shell)
 ;;; dg-agent-shell.el ends here
