@@ -91,19 +91,22 @@ Returns empty string if not found."
 
 (defvar dg/agent-shell-llm-proxy nil)
 
-;; Pinned when the buffer is created, so a later client restart keeps the
-;; session on the route it started with.
+;; Pinned on the first client made for a buffer, so a later restart keeps
+;; the session on the route it started with.  `agent-shell--start' holds
+;; back `agent-shell-mode-hook' until after the client exists, so the
+;; hook is too late to pin it.
 (defvar-local dg/agent-shell-session-llm-proxy nil)
-
-(defun dg/agent-shell-pin-llm-proxy ()
-  (setq dg/agent-shell-session-llm-proxy dg/agent-shell-llm-proxy))
-
-(add-hook 'agent-shell-mode-hook #'dg/agent-shell-pin-llm-proxy)
 
 (defun dg/agent-shell-route-through-llm-proxy (orig &rest args)
   (let* ((buffer (plist-get args :buffer))
+         (live (and (buffer-live-p buffer)
+                    (with-current-buffer buffer (derived-mode-p 'agent-shell-mode))))
+         (_ (when (and live
+                       (not (local-variable-p 'dg/agent-shell-session-llm-proxy buffer)))
+              (with-current-buffer buffer
+                (setq dg/agent-shell-session-llm-proxy dg/agent-shell-llm-proxy))))
          (agent-shell-anthropic-claude-environment
-          (if (and (buffer-live-p buffer)
+          (if (and live
                    (buffer-local-value 'dg/agent-shell-session-llm-proxy buffer))
               (cons (concat "ANTHROPIC_BASE_URL=" dg/agent-shell-llm-proxy-url)
                     agent-shell-anthropic-claude-environment)
