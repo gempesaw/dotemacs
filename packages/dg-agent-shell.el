@@ -122,6 +122,18 @@ Returns empty string if not found."
   (message "New Claude sessions go %s"
            (if dg/agent-shell-llm-proxy "through the Modular LLM proxy" "direct")))
 
+(defun dg/agent-shell-toggle-session-llm-proxy ()
+  (interactive)
+  (let* ((shell (or (agent-shell--current-shell)
+                    (user-error "Not in an agent-shell buffer")))
+         (name (buffer-name shell))
+         (dg/agent-shell-llm-proxy
+          (not (buffer-local-value 'dg/agent-shell-session-llm-proxy shell))))
+    (with-current-buffer shell
+      (agent-shell-reload))
+    (message "Reloaded %s %s" name
+             (if dg/agent-shell-llm-proxy "through the Modular LLM proxy" "direct"))))
+
 (defun dg/agent-shell-start-claude-via-llm-proxy ()
   (interactive)
   (let ((dg/agent-shell-llm-proxy t))
