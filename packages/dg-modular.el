@@ -144,3 +144,28 @@ Returns nil if the section doesn't exist."
                                                  (assoc-default 'url)
                                                  (browse-url)))))))
     (bpr-spawn (format "gh workflow run %s --ref %s" workflow-name branch))))
+
+(defvar dg-modular-clipboard-host "qualcomm-mbp"
+  "ssh host whose clipboard `dg-modular-clipboard-send' and
+`dg-modular-clipboard-receive' exchange with this machine's.")
+
+(defun dg-modular-clipboard-send ()
+  "Copy this machine's clipboard onto `dg-modular-clipboard-host'."
+  (interactive)
+  (let ((text (shell-command-to-string "pbpaste")))
+    (with-temp-buffer
+      (insert text)
+      (unless (zerop (call-process-region (point-min) (point-max) "ssh" nil nil nil
+                                          dg-modular-clipboard-host "pbcopy"))
+        (user-error "ssh %s pbcopy failed" dg-modular-clipboard-host)))
+    (message "sent %d chars to %s" (length text) dg-modular-clipboard-host)))
+
+(defun dg-modular-clipboard-receive ()
+  "Copy `dg-modular-clipboard-host's clipboard onto this machine's, and the kill ring."
+  (interactive)
+  (with-temp-buffer
+    (unless (zerop (call-process "ssh" nil t nil dg-modular-clipboard-host "pbpaste"))
+      (user-error "ssh %s pbpaste failed: %s" dg-modular-clipboard-host (buffer-string)))
+    (call-process-region (point-min) (point-max) "pbcopy")
+    (kill-new (buffer-string))
+    (message "received %d chars from %s" (buffer-size) dg-modular-clipboard-host)))
