@@ -2,7 +2,8 @@
 
 ;; Configures the upstream `agent-shell' package: MCP servers, model
 ;; and session defaults, the auth-source helper used by the Linear
-;; MCP entry, and a small corfu adjustment for agent-shell buffers.
+;; MCP entry, a small corfu adjustment for agent-shell buffers, and
+;; an opt-in route for Claude sessions through Modular's LLM proxy.
 ;;
 ;; Everything dashboard-related — the magit-style row UI, summary
 ;; tracking, the personal transient, key-chord bindings,
@@ -84,6 +85,44 @@ Returns empty string if not found."
     (cdr (setq dg/agent-shell-mode-line-cache (cons (current-time) (funcall orig))))))
 
 (advice-add 'agent-shell--mode-line-format :around #'dg/agent-shell-cached-mode-line)
+
+(defvar dg/agent-shell-llm-proxy-url
+  "https://llm-proxy.prod.modular-internal.com/v1/user/llm/anthropic")
+
+(defvar dg/agent-shell-llm-proxy nil)
+
+;; Pinned when the buffer is created, so a later client restart keeps the
+;; session on the route it started with.
+(defvar-local dg/agent-shell-session-llm-proxy nil)
+
+(defun dg/agent-shell-pin-llm-proxy ()
+  (setq dg/agent-shell-session-llm-proxy dg/agent-shell-llm-proxy))
+
+(add-hook 'agent-shell-mode-hook #'dg/agent-shell-pin-llm-proxy)
+
+(defun dg/agent-shell-route-through-llm-proxy (orig &rest args)
+  (let* ((buffer (plist-get args :buffer))
+         (agent-shell-anthropic-claude-environment
+          (if (and (buffer-live-p buffer)
+                   (buffer-local-value 'dg/agent-shell-session-llm-proxy buffer))
+              (cons (concat "ANTHROPIC_BASE_URL=" dg/agent-shell-llm-proxy-url)
+                    agent-shell-anthropic-claude-environment)
+            agent-shell-anthropic-claude-environment)))
+    (apply orig args)))
+
+(advice-add 'agent-shell-anthropic-make-claude-client :around
+            #'dg/agent-shell-route-through-llm-proxy)
+
+(defun dg/agent-shell-toggle-llm-proxy ()
+  (interactive)
+  (setq dg/agent-shell-llm-proxy (not dg/agent-shell-llm-proxy))
+  (message "New Claude sessions go %s"
+           (if dg/agent-shell-llm-proxy "through the Modular LLM proxy" "direct")))
+
+(defun dg/agent-shell-start-claude-via-llm-proxy ()
+  (interactive)
+  (let ((dg/agent-shell-llm-proxy t))
+    (agent-shell-anthropic-start-claude-code)))
 
 (provide 'dg-agent-shell)
 ;;; dg-agent-shell.el ends here
