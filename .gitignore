@@ -59,6 +59,8 @@ workspace
 /agent-shell-dashboard-forgotten.el
 /agent-shell-dashboard-marks.el
 /agent-shell-dashboard-summaries.el
+/agent-shell-dashboard-forks.el
+/agent-shell-dashboard-web-token
 
 # per-machine state written by packages
 /kubectl-cached-namespaces
@@ -66,3 +68,4 @@ workspace
 /kubectl-sort-overrides
 /projects
 /tutorial/
+/pr.html
