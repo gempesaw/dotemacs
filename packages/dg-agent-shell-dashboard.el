@@ -927,6 +927,8 @@ relaxing the on-store truncation cap to widen existing rows."
       ("M" "Start NEW Session (pick repo)" agent-shell-dashboard-start-new-session-pick-repo)
       ("b" "Switch to Buffer" dg/agent-shell-dashboard-switch-to-buffer)
       ("r" "Reload current session" dg/agent-shell-dashboard-reload-current)
+      ("p" dg/agent-shell-dashboard-toggle-llm-proxy-current
+       :description dg/agent-shell-dashboard-llm-proxy-description)
       ("F" "Fork into a new session" dg/agent-shell-dashboard-fork-current)
       ("D" "Fork, unlinked from this one" dg/agent-shell-dashboard-fork-detached-current)
       ("U" "Unfork back into its family" agent-shell-dashboard-unfork)
@@ -966,6 +968,17 @@ relaxing the on-store truncation cap to widen existing rows."
     (let ((shell-buffer (dg/agent-shell-dashboard--default-buffer)))
       (with-current-buffer shell-buffer
         (call-interactively #'agent-shell-reload))))
+
+  (defun dg/agent-shell-dashboard-toggle-llm-proxy-current ()
+    (interactive)
+    (with-current-buffer (dg/agent-shell-dashboard--default-buffer)
+      (dg/agent-shell-toggle-session-llm-proxy)))
+
+  (defun dg/agent-shell-dashboard-llm-proxy-description ()
+    (let ((buffer (ignore-errors (dg/agent-shell-dashboard--default-buffer))))
+      (if (and buffer (buffer-local-value 'dg/agent-shell-session-llm-proxy buffer))
+          "Reload off the LLM proxy"
+        "Reload via the LLM proxy")))
 
   (defun dg/agent-shell-dashboard-fork-current ()
     "Fork the default agent-shell session into one with its own id.
