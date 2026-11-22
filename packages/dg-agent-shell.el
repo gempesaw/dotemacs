@@ -90,7 +90,7 @@ Returns empty string if not found."
 (defvar dg/agent-shell-llm-proxy-url
   "https://llm-proxy.prod.modular-internal.com/v1/user/llm/anthropic")
 
-(defvar dg/agent-shell-llm-proxy nil)
+(defvar dg/agent-shell-llm-proxy t)
 
 ;; Pinned on the first client made for a buffer, so a later restart keeps
 ;; the session on the route it started with.  `agent-shell--start' holds
