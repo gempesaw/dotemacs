@@ -33,7 +33,7 @@ Returns empty string if not found."
   (agent-shell-anthropic-default-model-id "claude-opus-5-5")
   (agent-shell-anthropic-default-session-mode-id "bypassPermissions")
   (agent-shell-show-busy-indicator nil)
-  (agent-shell-session-restore-verbosity 'last)
+  (agent-shell-session-restore-verbosity 'first-last)
   :config
   (setq agent-shell-prefer-viewport-interaction nil
         agent-shell-session-strategy 'new
