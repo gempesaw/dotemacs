@@ -134,6 +134,17 @@ Returns empty string if not found."
     (message "Reloaded %s %s" name
              (if dg/agent-shell-llm-proxy "through the Modular LLM proxy" "direct"))))
 
+(defun dg/agent-shell-mode-line-llm-proxy (format)
+  (if dg/agent-shell-session-llm-proxy
+      (concat (propertize " ⇄ proxy"
+                          'face 'warning
+                          'help-echo dg/agent-shell-llm-proxy-url)
+              format)
+    format))
+
+(advice-add 'agent-shell--mode-line-format :filter-return
+            #'dg/agent-shell-mode-line-llm-proxy)
+
 (defun dg/agent-shell-start-claude-via-llm-proxy ()
   (interactive)
   (let ((dg/agent-shell-llm-proxy t))
