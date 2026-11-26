@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -u
+
+message="${*:-done}"
+server="${DG_NOTIFY_SERVER:-http://192.168.50.19:2586/chaude}"
+
+pids=""
+pid=$$
+for _ in $(seq 1 12); do
+  pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+  [ -z "$pid" ] || [ "$pid" -le 1 ] && break
+  pids="$pids $pid"
+done
+
+socket="$(getconf DARWIN_USER_TEMP_DIR)emacs$(id -u)/server"
+target=$(timeout 5 emacsclient -s "$socket" --eval "(dg/agent-shell-notify-target '($pids))" 2>/dev/null | tr -d '"')
+headers=()
+if [ -n "$target" ] && [ "$target" != "nil" ]; then
+  sid=${target%% *}
+  title=$(printf '%s' "${target#* }" | base64 -D 2>/dev/null)
+  host=$(ipconfig getifaddr en0 2>/dev/null)
+  headers+=(-H "Title: ${title:-agent-shell}")
+  [ -n "$host" ] && headers+=(-H "Click: http://$host:6969/#/c/$sid")
+fi
+
+curl -sS -m 10 -o /dev/null -w "notified (%{http_code})\n" "${headers[@]}" -d "$message" "$server"

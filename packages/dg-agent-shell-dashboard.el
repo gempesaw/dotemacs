@@ -1029,5 +1029,19 @@ only one branch, so whichever half lost the race came back missing."
   (with-eval-after-load 'key-chord
     (key-chord-define-global "z/" #'dg/agent-shell-dashboard-transient-menu)))
 
+(defun dg/agent-shell-notify-target (pids)
+  (when-let* ((buffer (seq-find
+                       (lambda (buffer)
+                         (let ((process (map-nested-elt (buffer-local-value 'agent-shell--state buffer)
+                                                        '(:client :process))))
+                           (and (processp process) (memq (process-id process) pids))))
+                       (agent-shell-dashboard--all-buffers)))
+              (sid (map-nested-elt (buffer-local-value 'agent-shell--state buffer) '(:session :id))))
+    (let* ((summary (buffer-local-value 'agent-shell-dashboard--buffer-summary buffer))
+           (title (if (s-blank? summary)
+                      (buffer-name buffer)
+                    (car (split-string (s-trim summary) "\n")))))
+      (format "%s %s" sid (base64-encode-string (encode-coding-string title 'utf-8) t)))))
+
 (provide 'dg-agent-shell-dashboard)
 ;;; dg-agent-shell-dashboard.el ends here
