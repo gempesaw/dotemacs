@@ -9,4 +9,6 @@
 (use-package agent-shell-browser-dashboard
   :load-path "~/opt/agent-shell-browser"
   :demand t
-  :after (agent-shell-browser agent-shell-dashboard))
+  :after (agent-shell-browser agent-shell-dashboard)
+  :config
+  (agent-shell-browser-dashboard-mode 1))
