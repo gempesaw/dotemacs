@@ -928,7 +928,7 @@ relaxing the on-store truncation cap to widen existing rows."
       ("N" "Start NEW Session" agent-shell-dashboard-start-new-session)
       ("M" "Start NEW Session (pick repo)" agent-shell-dashboard-start-new-session-pick-repo)
       ("b" "Switch to Buffer" dg/agent-shell-dashboard-switch-to-buffer)
-      ("B" "Find a session by asking Claude" agent-shell-dashboard-find)
+      ("a" "Find a session by asking Claude" agent-shell-dashboard-find)
       ("r" "Reload current session" dg/agent-shell-dashboard-reload-current)
       ("p" dg/agent-shell-dashboard-toggle-llm-proxy-current
        :description dg/agent-shell-dashboard-llm-proxy-description)
