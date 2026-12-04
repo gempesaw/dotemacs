@@ -20,13 +20,15 @@
   :demand t
   :custom
   (agent-shell-dashboard-summary-prompt
-   "Label this ENTIRE session the way I would name a project folder: by what it was opened to accomplish, weighting how it started over the most recent messages. Recent prompts are usually tangents, not the theme.
+   "Label this ENTIRE session: use the initial topic messages as the overall subject, and use the recent prompts to distill 2 current subtopics of the conversation
 
-First line: the densest possible description of the session's core, under 78 characters. Give 2-4 key specifics separated by semicolons, most central first. Prefer concrete nouns — systems, repos, components, error names, and any central id like INFRA-1234. No field labels, no prefixes, no quotes, no trailing period; never write the words ticket, branch, topics, keywords, or summary.
+First line, under 80 characters: <subject>; <subtopic>; <subtopic>. Concrete nouns — systems, repos, components, error names. No field labels, no prefixes, no quotes, no trailing period; never write the words ticket, branch, topics, keywords, or summary.
 
 Second line: 6-10 comma-separated search anchors spanning the whole conversation (ids, file paths, tool names, error strings) — extra search terms, not the headline.
 
-Output only those two lines, nothing else.")
+Third line: every Linear issue id mentioned in the conversation, like INFRA-1234, space-separated. Omit this line if there are none.
+
+Output only those three lines, nothing else.")
   (agent-shell-dashboard-pinned-projects '("infra"))
   ;; Send dismisses the compose window and restores what it displaced,
   ;; rather than putting the shell in it.  The shell is normally already
@@ -926,6 +928,7 @@ relaxing the on-store truncation cap to widen existing rows."
       ("N" "Start NEW Session" agent-shell-dashboard-start-new-session)
       ("M" "Start NEW Session (pick repo)" agent-shell-dashboard-start-new-session-pick-repo)
       ("b" "Switch to Buffer" dg/agent-shell-dashboard-switch-to-buffer)
+      ("B" "Find a session by asking Claude" agent-shell-dashboard-find)
       ("r" "Reload current session" dg/agent-shell-dashboard-reload-current)
       ("p" dg/agent-shell-dashboard-toggle-llm-proxy-current
        :description dg/agent-shell-dashboard-llm-proxy-description)
