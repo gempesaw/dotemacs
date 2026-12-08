@@ -1,4 +1,5 @@
 (use-package gptel
+  :ensure t
   :config
 
   ;; (gptel-make-gemini "Gemini"
