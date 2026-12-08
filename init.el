@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (package-initialize)
 
 (eval-when-compile

@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package switch-window
   :ensure t
 

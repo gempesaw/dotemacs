@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package key-chord
   :demand t
   :ensure t

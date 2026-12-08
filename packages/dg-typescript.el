@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package typescript-mode
   :ensure t
   :hook (typescript-mode . lsp-deferred)

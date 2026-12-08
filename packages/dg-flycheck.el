@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package flycheck
   :ensure t
   :config

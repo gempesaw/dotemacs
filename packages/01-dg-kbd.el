@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 ;; rename buffer
 (global-set-key (kbd "C-c r") 'rename-buffer)
 

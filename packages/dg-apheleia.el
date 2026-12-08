@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package apheleia
   :ensure t
   :demand t

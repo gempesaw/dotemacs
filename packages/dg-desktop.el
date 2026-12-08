@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package desktop
   :ensure t
   :config

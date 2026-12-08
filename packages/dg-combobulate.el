@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 ;; (use-package combobulate
 ;;   :demand t
 ;;   :hook ((python-ts-mode . combobulate-mode)

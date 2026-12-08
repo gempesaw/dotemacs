@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package helpful
   :ensure t
   :bind (("C-h f" . helpful-callable)

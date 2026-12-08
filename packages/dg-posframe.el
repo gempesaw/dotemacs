@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package transient-posframe
   :ensure t
   :demand t

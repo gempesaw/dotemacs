@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 ;; make OS X command button meta
 (setq mac-option-key-is-meta nil)
 (setq mac-command-key-is-meta t)

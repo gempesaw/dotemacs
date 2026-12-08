@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package ibuffer
   :config
   (setq ibuffer-hook nil)

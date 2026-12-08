@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (defvar my-keys-minor-mode-map (make-keymap) "my-keys-minor-mode keymap.")
 
 (define-minor-mode my-keys-minor-mode

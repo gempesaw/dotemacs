@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package winner
   :ensure t
   :config

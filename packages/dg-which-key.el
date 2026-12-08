@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package which-key
   :ensure t
   :demand t

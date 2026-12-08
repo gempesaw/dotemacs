@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package agent-recall
   :ensure t
   :hook (agent-shell-mode . agent-recall-track-sessions)

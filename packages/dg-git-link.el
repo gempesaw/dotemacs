@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package git-link
   :ensure t
   :config

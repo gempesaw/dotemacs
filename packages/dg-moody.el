@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package moody
   :ensure t
   :demand t

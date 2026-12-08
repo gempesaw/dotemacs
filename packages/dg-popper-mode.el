@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 ;; (eval-after-load 'popper-mode
 ;;   (progn
 ;;     (global-set-key (kbd "M-[") 'popper-toggle-latest)

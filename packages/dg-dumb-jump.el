@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package dumb-jump
   :ensure t
   :demand t

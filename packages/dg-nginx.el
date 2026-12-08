@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 ;;; pip install -U nginx-language-server
 
 (use-package nginx-mode

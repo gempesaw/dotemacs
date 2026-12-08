@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package rego-mode
   :ensure t
   ;; :config

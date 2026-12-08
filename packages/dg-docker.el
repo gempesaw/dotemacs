@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package dockerfile-mode
   :ensure t
   :demand t

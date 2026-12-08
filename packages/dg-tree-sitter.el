@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 ;; (use-package tree-sitter
 ;;   :ensure t
 ;;   :config)

@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package avy
   :ensure t
   :after (key-chord)

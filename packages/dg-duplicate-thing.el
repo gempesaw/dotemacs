@@ -1,3 +1,4 @@
+;;; -*- lexical-binding: nil; -*-
 (use-package duplicate-thing
   :ensure t
   :bind (:map my-keys-minor-mode-map
