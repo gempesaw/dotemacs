@@ -9,6 +9,9 @@
 ;; kubectl.el knows nothing about this file, and prefixes the shells it opens
 ;; itself (`l' for logs, `x' for exec) with none of this loaded.
 
+(use-package epc
+  :ensure t)
+
 (use-package kubectl
   :load-path "~/opt/kubectl.el")
 

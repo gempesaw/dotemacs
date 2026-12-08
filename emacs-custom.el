@@ -8,13 +8,14 @@
    '(acp ag agent-recall agent-shell aggressive-indent apheleia avy bpr
          browse-kill-ring cape consult corfu coterm diminish dired-subtree
          docker dockerfile-mode dumb-jump duplicate-thing elisp-slime-nav
-         elixir-mode exec-path-from-shell expand-region forge ghostel git-link
-         git-timemachine go-mode helpful loop lsp-pyright lsp-ui magit-delta
-         marginalia minions moody multiple-cursors nginx-mode noflet orderless
-         org-jira paredit pet projectile rainbow-delimiters rainbow-mode
-         rego-mode shell-maker smart-mode-line switch-window terraform-mode tide
-         transient-posframe treesit-auto typescript-mode use-package-chords
-         vertico-posframe websocket wgrep-ag wrap-region yasnippet)))
+         elixir-mode epc exec-path-from-shell expand-region forge ghostel
+         git-link git-timemachine go-mode helpful loop lsp-pyright lsp-ui
+         magit-delta marginalia minions moody multiple-cursors nginx-mode noflet
+         orderless org-jira paredit pet projectile rainbow-delimiters
+         rainbow-mode rego-mode shell-maker smart-mode-line switch-window
+         terraform-mode tide transient-posframe treesit-auto typescript-mode
+         use-package-chords vertico-posframe websocket wgrep-ag wrap-region
+         yasnippet)))
 ;; (custom-set-faces
 ;;  ;; custom-set-faces was added by Custom.
 ;;  ;; If you edit it by hand, you could mess it up, so be careful.
