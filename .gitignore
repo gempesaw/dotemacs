@@ -69,3 +69,7 @@ workspace
 /projects
 /tutorial/
 /pr.html
+
+# editor autosave and lock files
+\#*\#
+.\#*
