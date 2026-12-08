@@ -12,6 +12,7 @@
                          ("melpa" . "http://melpa.org/packages/")
                          ("nongnu" . "https://elpa.nongnu.org/nongnu/")
                          ("melpa-stable" . "http://stable.melpa.org/packages/")))
+(load custom-file t t)
 
 
 (use-package dash :ensure t)
