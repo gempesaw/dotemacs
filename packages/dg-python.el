@@ -37,13 +37,10 @@
                     '("--max-old-space-size=8192")))
            " ")))
 
-(use-package lsp-ruff-lsp
-  :after (lsp python)
+(use-package lsp-ruff
+  :after (lsp-mode python)
   :config
-
-  ;; (setq lsp-ruff-lsp-log-level "debug")
-  (setq lsp-ruff-lsp-show-notifications 'always)
-  )
+  (setq lsp-ruff-show-notifications "always"))
 
 (use-package python
   :hook ((python-ts-mode . (lambda () (aggressive-indent-mode -1))))
